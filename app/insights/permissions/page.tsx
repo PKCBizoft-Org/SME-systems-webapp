@@ -29,6 +29,7 @@ const FEATURES: { key: string; label: string; help: string; enforced: boolean }[
   { key: "tickets", label: "Tickets", help: "Read and answer customer chats", enforced: true },
   { key: "audit", label: "Audit log and app errors", help: "Who changed what, and crash reports", enforced: true },
   { key: "dispatch", label: "Dispatch and outages", help: "Assign jobs and post outage notices", enforced: true },
+  { key: "network", label: "Network control", help: "Change plans, suspend and reconnect customers' internet", enforced: true },
 ];
 
 const DEFAULTS: Record<string, string[]> = {
