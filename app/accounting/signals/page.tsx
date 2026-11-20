@@ -26,6 +26,9 @@ const KIND_LABEL: Record<string, string> = {
   duplicate_image: "Duplicate receipt image",
   amount_mismatch: "Amount mismatch",
   ocr_mismatch: "Receipt doesn’t match its image",
+  command_needs_review: "Network command needs review",
+  command_failed: "Network command failed",
+  gateway_quiet: "Gateway stopped responding",
 };
 
 export default function SignalsPage() {
