@@ -19,9 +19,29 @@ type Location = {
   parent_code: string | null;
 };
 
+type Business = { id: string; name: string; slug: string | null };
+
 export default function SignupPage() {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
+  // Businesses on BIZOFT that take customer sign-ups. With one, it is chosen for you.
+  const [businesses, setBusinesses] = useState<Business[]>([]);
+  const [business, setBusiness] = useState("");
+  const [referralCode, setReferralCode] = useState("");
+  useEffect(() => {
+    const qs = new URLSearchParams(window.location.search);
+    const ref = qs.get("ref");
+    (async () => {
+      const { data } = await supabase.rpc("public_businesses");
+      if (ref) setReferralCode(ref.trim().toUpperCase());
+      const list = ((data || []) as Business[]).filter((b) => b.slug);
+      setBusinesses(list);
+      const wanted = qs.get("business");
+      const pick = list.find((b) => b.slug === wanted) ?? (list.length === 1 ? list[0] : undefined);
+      if (pick?.slug) setBusiness(pick.slug);
+    })();
+  }, [supabase]);
+  const businessName = businesses.find((b) => b.slug === business)?.name ?? "";
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -249,6 +269,8 @@ export default function SignupPage() {
         "Please complete your Region, Province, City/Municipality, and Barangay.",
       );
     if (!p) return setError("Please enter your Purok or street.");
+    if (businesses.length > 1 && !business && !referralCode.trim())
+      return setError("Choose the business you are a customer of.");
     if (!agreed)
       return setError("Please accept the Terms and Conditions and the Privacy Policy to continue.");
     setSubmitting(true);
@@ -270,6 +292,8 @@ export default function SignupPage() {
             region_code: regionCode,
             terms_accepted_at: new Date().toISOString(),
             terms_version: "2026-10-15",
+            ...(business ? { business } : {}),
+            ...(referralCode.trim() ? { referral_code: referralCode.trim().toUpperCase() } : {}),
           },
         },
       });
@@ -324,10 +348,10 @@ export default function SignupPage() {
         <section className={`${s.card} ${sx.card}`} aria-labelledby="signup-title">
           <div className={sx.top}>
             <div>
-              <p className={s.kicker}>PKC NetLink</p>
+              <p className={s.kicker}>{businessName || "Customer account"}</p>
               <h1 id="signup-title" className={`${s.title} ${sx.title}`}>Create your account</h1>
             </div>
-            <p className={sx.already}>For PKC customers: your account works in the PKC NetLink app. Already have one? <a href="/login">Sign in</a></p>
+            <p className={sx.already}>For customers of a business on BIZOFT. Run a business? <a href="/#contact">Talk to us</a>. Already have an account? <a href="/login">Sign in</a></p>
           </div>
 
           <form className={sx.form} onSubmit={handleSubmit} noValidate>
@@ -349,6 +373,22 @@ export default function SignupPage() {
               {email.length > 0 && !emailLooksValid && (
                 <p className={s.hint} role="status">Enter a complete email, like name@gmail.com.</p>
               )}
+              {businesses.length > 1 && (
+                <label className={s.label}>
+                  Your business
+                  <select className={`${s.input} ${sx.select}`} value={business}
+                          onChange={(e) => { setBusiness(e.target.value); setError(""); }}>
+                    <option value="">Choose who provides your service</option>
+                    {businesses.map((b) => <option key={b.id} value={b.slug ?? ""}>{b.name}</option>)}
+                  </select>
+                </label>
+              )}
+              <label className={s.label}>
+                Referral code (optional)
+                <input className={s.input} value={referralCode} placeholder="Have a code from a friend?"
+                       autoCapitalize="characters" spellCheck={false}
+                       onChange={(e) => { setReferralCode(e.target.value.toUpperCase()); setError(""); }} />
+              </label>
             </div>
 
             <div className={sx.section}>
@@ -509,7 +549,7 @@ export default function SignupPage() {
                   {submitting ? "Creating account…" : "Create account"}
                 </button>
                 <p className={sx.fine}>
-                  This creates your PKC NetLink customer account. You will use it in the PKC NetLink app to see your bills, pay and ask for repairs.
+                  This creates your customer account{businessName ? ` with ${businessName}` : ""}. You will use it in the BIZOFT app to see your bills, pay and ask for repairs.
                 </p>
               </div>
             </div>

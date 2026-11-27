@@ -13,6 +13,7 @@ const META_KEYS = [
   'barangay_code',
   'area',
   'referral_code',
+  'business',
   'mobile_number',
   'birthday',
   'gender',

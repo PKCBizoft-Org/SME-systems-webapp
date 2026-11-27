@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { SiteFooter, SiteHeader } from "../components/SiteHeader";
 import shared from "../components/site-pages.module.css";
 import styles from "./download.module.css";
@@ -6,7 +7,7 @@ import { PhoneDemo } from "./PhoneDemo";
 
 export const metadata: Metadata = {
   title: "Get the app",
-  description: "Download the PKC NetLink Android app: pay bills, follow requests and chat with technicians. Technicians run their jobs in it too.",
+  description: "Download the BIZOFT Android app: customers of businesses on BIZOFT pay bills, follow requests and chat with technicians. Technicians run their jobs in it too.",
 };
 
 const REPO = "pkcbizoft26gh/pkc-bizoft-mobile";
@@ -14,6 +15,37 @@ const REPO = "pkcbizoft26gh/pkc-bizoft-mobile";
 // to start the download directly.
 const APK_URL = `https://github.com/${REPO}/releases/latest/download/app-release.apk`;
 const RELEASES_URL = `https://github.com/${REPO}/releases`;
+
+type Business = {
+  id: string;
+  name: string;
+  slug: string | null;
+  referral_enabled: boolean;
+  referral_reward: number | string;
+  referral_fee: number | string;
+};
+
+// Businesses on BIZOFT that take customer sign-ups, with their own referral rules.
+// Public data (an anon-callable function). If it fails the page still works.
+async function getBusinesses(): Promise<Business[]> {
+  try {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!url || !key) return [];
+    const res = await fetch(`${url}/rest/v1/rpc/public_businesses`, {
+      method: "POST",
+      headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: "{}",
+      next: { revalidate: 300 },
+    });
+    if (!res.ok) return [];
+    return (await res.json()) as Business[];
+  } catch {
+    return [];
+  }
+}
+
+const peso = (v: number | string) => `₱${Number(v).toLocaleString("en-PH", { maximumFractionDigits: 2 })}`;
 
 type ReleaseInfo = {
   version: string;
@@ -65,32 +97,33 @@ const STEPS = [
   },
   {
     title: "Open it and tap Install",
-    text: "Open the downloaded file and confirm. Then sign in with your PKC NetLink account.",
+    text: "Open the downloaded file and confirm. Then sign in, or create the customer account for your business.",
   },
 ];
 
 const FEATURES = [
   { icon: "₱", title: "Pay your bill", text: "Pay with GCash, bank transfer or cash and upload your receipt for verification." },
   { icon: "◈", title: "Track requests", text: "Request a plan change or help, and follow its status from start to finish." },
-  { icon: "✦", title: "Refer and earn", text: "Share your referral code and earn rewards when your referrals become customers." },
+  { icon: "✦", title: "Refer and earn", text: "If your business runs a referral program, share your code and earn when friends become customers." },
   { icon: "⚙", title: "For technicians too", text: "Technicians get their own dashboard with jobs and customer details." },
 ];
 
 // These are the same rules shown inside the app's Refer & Earn screen.
 const REFERRAL_STEPS = [
   "Open **Refer & Earn** in the app to find your personal referral code, then share it.",
-  "Your friend installs the app and enters your code when they sign up.",
+  "Your friend installs the app and enters your code when they sign up. The code also signs them up with **the same business**.",
   "Once they are a **first-time customer, installed, and accounting confirms their qualifying payment**, the reward is added to your balance.",
 ];
 
-const REFERRAL_TERMS = [
+function referralTerms(b: Business) {
+  return [
   {
-    value: "₱250",
+    value: peso(b.referral_reward),
     title: "For every person you refer",
-    text: "The reward is added once your referral is installed and their payment is confirmed. Signing up alone does not count.",
+    text: "Added once your referral is installed and their payment is confirmed. Signing up alone does not count.",
   },
   {
-    value: "₱5",
+    value: peso(b.referral_fee),
     title: "Transfer fee",
     text: "Deducted from each withdrawal of your referral balance.",
   },
@@ -99,7 +132,8 @@ const REFERRAL_TERMS = [
     title: "No limit",
     text: "Being referred yourself doesn't stop you from referring others. Keep earning.",
   },
-];
+  ];
+}
 
 // Renders **bold** segments without needing a markdown library.
 function Rich({ text }: { text: string }) {
@@ -113,7 +147,8 @@ function Rich({ text }: { text: string }) {
 }
 
 export default async function DownloadPage() {
-  const release = await getReleaseInfo();
+  const [release, businesses] = await Promise.all([getReleaseInfo(), getBusinesses()]);
+  const referring = businesses.filter((b) => b.referral_enabled && Number(b.referral_reward) > 0);
 
   const facts = [
     { label: "Platform", value: "Android 7.0+" },
@@ -130,10 +165,10 @@ export default async function DownloadPage() {
         <section className={`${styles.section} ${styles.hero}`}>
           <div>
             <p className={shared.kicker}>Android app</p>
-            <h1 className={shared.title}>The PKC NetLink app.</h1>
+            <h1 className={shared.title}>The BIZOFT app.</h1>
             <p className={shared.lead}>
-              Customers check their account, pay bills, follow requests and chat with their technician.
-              Technicians run their jobs from it. Everything stays in sync with the PKC NetLink systems.
+              One app for the customers and technicians of every business on BIZOFT. Sign in and it shows
+              your own provider: your bills, payments, requests and a chat with your technician.
             </p>
 
             <ul className={styles.facts} aria-label="App details">
@@ -151,14 +186,14 @@ export default async function DownloadPage() {
               <a href={APK_URL} download className={shared.primary}>
                 Download APK
               </a>
-              <a href="#referrals" className={shared.secondary}>
-                Refer &amp; earn
+              <a href="#businesses" className={shared.secondary}>
+                Businesses on the app
               </a>
             </div>
 
             <p className={styles.note}>
               Android only for now. An iPhone version isn&apos;t available yet. The file is hosted on
-              GitHub and is the official PKC NetLink build.
+              GitHub and is the official BIZOFT build.
             </p>
           </div>
 
@@ -204,19 +239,48 @@ export default async function DownloadPage() {
           </ul>
         </section>
 
-        {/* ---------- referrals ---------- */}
-        <section className={styles.section} data-reveal id="referrals">
+        {/* ---------- businesses ---------- */}
+        <section className={styles.section} data-reveal id="businesses">
+          <header className={styles.sectionHead}>
+            <p className={styles.sectionKicker}>Businesses on the app</p>
+            <h2 className={styles.sectionTitle}>Who you can sign up with</h2>
+            <p className={styles.sectionLead}>
+              The app works for customers of these businesses. Pick yours when you create your account, or use a
+              friend&apos;s referral code and you join their business. Run a business?{" "}
+              <Link href="/#contact">Talk to us</Link> about putting it on BIZOFT.
+            </p>
+          </header>
+          <ul className={styles.featureGrid}>
+            {businesses.map((b) => (
+              <li key={b.id} className={styles.feature}>
+                <h3 className={styles.featureTitle}>{b.name}</h3>
+                <p className={styles.featureText}>
+                  {b.referral_enabled && Number(b.referral_reward) > 0
+                    ? `Refer & Earn: ${peso(b.referral_reward)} per referral.`
+                    : "No referral program right now."}
+                </p>
+                <a className={styles.businessLink} href={`/login/SignUp?business=${encodeURIComponent(b.slug ?? "")}`}>
+                  Create a customer account →
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {/* ---------- referrals: one block per business that runs a program ---------- */}
+        {referring.map((b, i) => (
+        <section key={b.id} className={styles.section} data-reveal id={i === 0 ? "referrals" : undefined}>
           <div className={styles.referral}>
             <div className={styles.referralTop}>
               <div>
-                <p className={styles.sectionKicker}>Refer &amp; Earn</p>
+                <p className={styles.sectionKicker}>Refer &amp; Earn · {b.name}</p>
                 <div className={styles.bigReward}>
-                  <span className={styles.bigAmount}>₱250</span>
+                  <span className={styles.bigAmount}>{peso(b.referral_reward)}</span>
                   <span className={styles.bigLabel}>for every person you refer</span>
                 </div>
                 <p className={styles.sectionLead}>
-                  Share your code with friends and neighbors. When they become PKC NetLink customers,
-                  you get rewarded.
+                  For {b.name} customers: share your code with friends and neighbors. When they become{" "}
+                  {b.name} customers, you get rewarded.
                 </p>
                 <ol className={styles.referralSteps}>
                   {REFERRAL_STEPS.map((step, index) => (
@@ -231,7 +295,7 @@ export default async function DownloadPage() {
               </div>
 
               <div className={styles.terms}>
-                {REFERRAL_TERMS.map((term) => (
+                {referralTerms(b).map((term) => (
                   <div key={term.title} className={styles.term}>
                     <span className={styles.termValue}>{term.value}</span>
                     <span className={styles.termTitle}>{term.title}</span>
@@ -242,17 +306,18 @@ export default async function DownloadPage() {
             </div>
 
             <p className={styles.fineprint}>
-              Rewards are confirmed by PKC NetLink accounting. Your referral code and balance are
-              inside the app under Refer &amp; Earn.
+              This program is run and paid by {b.name}, not by BIZOFT. Rewards are confirmed by {b.name}{" "}
+              accounting. Your referral code and balance are inside the app under Refer &amp; Earn.
             </p>
           </div>
         </section>
+        ))}
 
         {/* ---------- closing ---------- */}
         <section className={`${styles.section} ${styles.closing}`} data-reveal>
           <h2 className={styles.closingTitle}>Ready when you are.</h2>
           <p className={styles.closingLead}>
-            Download the app and sign in with your PKC NetLink account.
+            Download the app and sign in with the account from your business.
           </p>
           <div className={styles.closingActions}>
             <a href={APK_URL} download className={shared.primary}>
