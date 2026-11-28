@@ -39,7 +39,6 @@ const ADMIN: Step[] = [
   ["Users", "Invite staff, set roles (admin, accounting, technician, inventory), and approve or disable accounts."],
   ["Clients", "Search every customer, assign jobs and review installation and repair evidence."],
   ["Insights", "Analytics, tickets, dispatch board, outages, truck stock, errors, audit log and role permissions."],
-  ["Staff security", "Staff sign in with a password, an emailed code and a second password. Only the owner can reset a forgotten second password."],
 ];
 
 function Steps({ title, steps }: { title: string; steps: Step[] }) {
@@ -70,7 +69,9 @@ export default function GuidePage() {
       <Steps title="Accounting (website)" steps={ACCOUNTING} />
       <Steps title="Admins (website)" steps={ADMIN} />
       <div className={styles.box}>
-        Stuck? The Help center in the app has quick fixes (Wi-Fi, slow speed, billing), or write to us from the contact address below.
+        Stuck? The Help center in the app has quick fixes (Wi-Fi, slow speed, billing). Still down? Call or text{" "}
+        <a href="tel:09057404840">0905 740 4840</a>, or{" "}
+        <a href="https://m.me/PKCGrpofCmpny" target="_blank" rel="noopener noreferrer">message us on Messenger</a>.
       </div>
     </LegalLayout>
   );

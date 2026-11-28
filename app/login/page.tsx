@@ -177,7 +177,10 @@ export default function LoginPage() {
         <section className={s.card} aria-labelledby="login-title">
           <p className={s.kicker}>PKC BIZOFT</p>
           <h1 id="login-title" className={s.title}>Sign in</h1>
-          <p className={s.lead}>Continue to your workspace.</p>
+          <p className={s.lead}>
+            Staff and customers sign in here. Customers, the{" "}
+            <a href="/download" style={{ color: "inherit", textDecoration: "underline" }}>PKC NetLink app</a> is the easiest way to pay bills and ask for repairs.
+          </p>
 
           <form className={s.form} onSubmit={handleLogin}>
             <label className={s.label}>
@@ -264,8 +267,12 @@ export default function LoginPage() {
           </form>
 
           <p className={s.signup}>
-            Don&apos;t have an account?
-            <a href="/login/SignUp">Create one</a>
+            New customer?
+            <a href="/login/SignUp">Create a customer account</a>
+          </p>
+          <p className={s.signup}>
+            Run a business?
+            <a href="/#contact">Talk to us</a>
           </p>
         </section>
       </main>

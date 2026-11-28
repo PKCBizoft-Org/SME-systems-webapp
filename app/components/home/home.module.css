@@ -458,3 +458,34 @@
     animation: none;
   }
 }
+
+/* "PKC NetLink customer?" strip above the hero, for customers who land on the business site. */
+.custStrip {
+  border-bottom: 1px solid rgba(160, 220, 235, 0.14);
+  background: rgba(103, 232, 249, 0.06);
+  font-size: 14px;
+  line-height: 1.6;
+  padding: 10px 0;
+}
+.custStrip span {
+  opacity: 0.8;
+}
+.custStrip a {
+  color: #67e8f9;
+  font-weight: 600;
+}
+
+/* "In use every day" proof under the systems list. */
+.usedBy {
+  margin-top: 32px;
+  padding: 18px 20px;
+  border: 1px solid rgba(160, 220, 235, 0.16);
+  border-radius: 12px;
+}
+.usedBy h3 {
+  margin: 0 0 6px;
+}
+.usedBy p {
+  margin: 0;
+  opacity: 0.85;
+}

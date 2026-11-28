@@ -12,6 +12,8 @@ const APP_DOWNLOAD_URL = "/download";
 const CONTACT_PHONE = "09057404840";
 const CONTACT_PHONE_LABEL = "0905 740 4840";
 const FACEBOOK_URL = "https://www.facebook.com/PKCGrpofCmpny";
+const MESSENGER_URL = "https://m.me/PKCGrpofCmpny";
+const CONTACT_EMAIL = "pkc.netlink.biz@gmail.com";
 
 // The FAQ in the format Google and Bing read (always the English answers).
 const FAQ_JSON_LD = {
@@ -126,6 +128,13 @@ export default function HomeView() {
         ) : null}
       </header>
 
+      <div className={styles.custStrip}>
+        <div className={styles.wrap}>
+          <strong>{t.custQ}</strong> <span>{t.custText}</span>{" "}
+          <a href={APP_DOWNLOAD_URL}>{t.getApp}</a> · <a href="/guide">{t.custHow}</a>
+        </div>
+      </div>
+
       <section className={styles.hero} id="top">
         <div className={styles.wrap}>
           <h1>{t.heroTitle}</h1>
@@ -148,6 +157,10 @@ export default function HomeView() {
               </li>
             ))}
           </ul>
+          <div className={styles.usedBy}>
+            <h3>{t.usedTitle}</h3>
+            <p>{t.usedText}</p>
+          </div>
         </div>
       </section>
 
@@ -177,6 +190,8 @@ export default function HomeView() {
           <p className={styles.lead}>{t.contactText}</p>
           <div className={styles.heroActions}>
             <a className={styles.btn} href={`tel:${CONTACT_PHONE}`}>{t.call} {CONTACT_PHONE_LABEL}</a>
+            <a className={styles.link} href={MESSENGER_URL} target="_blank" rel="noopener noreferrer">{t.messenger} ↗</a>
+            <a className={styles.link} href={`mailto:${CONTACT_EMAIL}`}>{t.emailUs}: {CONTACT_EMAIL}</a>
             <a className={styles.link} href={FACEBOOK_URL} target="_blank" rel="noopener noreferrer">{t.facebook} ↗</a>
           </div>
         </div>

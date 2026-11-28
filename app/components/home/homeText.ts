@@ -93,7 +93,8 @@ const en = {
   faqTitle: "Questions, answered.",
   faq: [
     ["What does PKC BIZOFT do?", "We provide business systems for small and medium businesses: subscription billing and online payments, accounting, inventory, field technician jobs and a customer mobile app."],
-    ["Who are the systems for?", "Businesses that bill customers on a schedule, keep stock, or send people out to jobs. Tell us how your business works and we will talk through what fits."],
+    ["Who are the systems for?", "Businesses that bill customers on a schedule, keep stock, or send people out to jobs: internet providers, water refilling stations, aircon and appliance repair, rentals and similar services. Tell us how your business works and we will talk through what fits."],
+    ["How much does it cost?", "It depends on which systems you need and how many customers you serve: a one-time setup fee, then a monthly fee. Talk to us for a free demo and a quote for your business."],
     ["How do I get started?", "Call, text or message us (details under Contact). We will ask how your business runs today and what you need."],
     ["Do my customers need an app?", "Customers use the Android app. Accounting, inventory and admin staff work on the website, and technicians use the app."],
     ["Who founded PKC BIZOFT?", "PKC BIZOFT (bizoftph.com, also known as Bizoft PH) was founded by Paul Kent Cairel. Prince AJ Y. Cuyos is the co-founder and built the website and app."],
@@ -102,6 +103,13 @@ const en = {
   contactText: "Call, text or message us and we will get back to you.",
   call: "Call / text",
   facebook: "Facebook page",
+  custQ: "PKC NetLink customer?",
+  custText: "Pay bills, report a problem and chat with your technician in the app.",
+  custHow: "How it works",
+  usedTitle: "In use every day.",
+  usedText: "PKC NetLink, an internet provider in Davao de Oro, runs its billing, payments, repairs, technicians and inventory on PKC BIZOFT.",
+  messenger: "Message us on Messenger",
+  emailUs: "Email us",
   footerTag: "Business systems solutions, Philippines",
 };
 
@@ -174,7 +182,8 @@ const tl: HomeText = {
   faqTitle: "Mga madalas itanong.",
   faq: [
     ["Ano ang ginagawa ng PKC BIZOFT?", "Nagbibigay kami ng business system para sa maliliit at katamtamang negosyo: subscription billing at online payment, accounting, inventory, mga trabaho ng technician sa field, at mobile app para sa customer."],
-    ["Para kanino ang mga system?", "Para sa mga negosyong naniningil ng customer sa takdang iskedyul, may hawak na stock, o nagpapadala ng tao sa mga trabaho. Ikuwento mo kung paano gumagana ang negosyo mo at pag-usapan natin kung ano ang bagay."],
+    ["Para kanino ang mga system?", "Para sa mga negosyong naniningil ng customer sa takdang iskedyul, may hawak na stock, o nagpapadala ng tao sa mga trabaho: internet provider, water refilling station, aircon at appliance repair, paupahan at katulad na serbisyo. Ikuwento mo kung paano gumagana ang negosyo mo at pag-usapan natin kung ano ang bagay."],
+    ["Magkano ito?", "Depende sa mga system na kailangan mo at sa dami ng customer mo: isang beses na setup fee, tapos buwanang bayad. Kausapin kami para sa libreng demo at presyo para sa negosyo mo."],
     ["Paano magsisimula?", "Tumawag, mag-text o mag-message sa amin (nasa Kontak ang detalye). Tatanungin namin kung paano tumatakbo ang negosyo mo ngayon at ano ang kailangan mo."],
     ["Kailangan ba ng app ng mga customer ko?", "Ginagamit ng mga customer ang Android app. Sa website nagtatrabaho ang accounting, inventory at admin staff, at app ang gamit ng mga technician."],
     ["Sino ang nagtatag ng PKC BIZOFT?", "Ang PKC BIZOFT (bizoftph.com, kilala rin bilang Bizoft PH) ay itinatag ni Paul Kent Cairel. Si Prince AJ Y. Cuyos ang co-founder at siya ang gumawa ng website at app."],
@@ -183,6 +192,13 @@ const tl: HomeText = {
   contactText: "Tumawag, mag-text o mag-message sa amin at babalikan ka namin.",
   call: "Tawag / text",
   facebook: "Facebook page",
+  custQ: "Customer ng PKC NetLink?",
+  custText: "Magbayad ng bill, mag-report ng problema at makipag-chat sa technician mo sa app.",
+  custHow: "Paano ito gumagana",
+  usedTitle: "Ginagamit araw-araw.",
+  usedText: "Ang PKC NetLink, isang internet provider sa Davao de Oro, ay nagpapatakbo ng billing, bayad, repair, technician at inventory nito sa PKC BIZOFT.",
+  messenger: "I-message kami sa Messenger",
+  emailUs: "I-email kami",
   footerTag: "Business systems solutions, Pilipinas",
 };
 
@@ -253,7 +269,8 @@ const bis: HomeText = {
   faqTitle: "Mga kasagarang pangutana.",
   faq: [
     ["Unsay buhat sa PKC BIZOFT?", "Naghatag mi og business system para sa gagmay ug tunga-tunga nga negosyo: subscription billing ug online payment, accounting, inventory, mga trabaho sa technician sa field, ug mobile app para sa customer."],
-    ["Para kang kinsa ang mga system?", "Para sa mga negosyo nga nagsingil og customer sa takdang iskedyul, naay stock, o nagpadala og tawo sa mga trabaho. Suginli mi kung unsaon pagdagan sa imong negosyo ug atong hisgutan kung unsay angay."],
+    ["Para kang kinsa ang mga system?", "Para sa mga negosyo nga nagsingil og customer sa takdang iskedyul, naay stock, o nagpadala og tawo sa mga trabaho: internet provider, water refilling station, aircon ug appliance repair, paabangan ug susamang serbisyo. Suginli mi kung unsaon pagdagan sa imong negosyo ug atong hisgutan kung unsay angay."],
+    ["Pila ang bayad?", "Depende sa mga system nga imong kinahanglan ug sa gidaghanon sa imong customer: usa ka higayon nga setup fee, unya binulan nga bayad. Estoryahi mi para sa libreng demo ug presyo para sa imong negosyo."],
     ["Unsaon pagsugod?", "Tawag, text o message kanamo (naa sa Kontak ang detalye). Pangutan-on ka namo kung unsaon pagdagan karon sa imong negosyo ug unsay imong kinahanglan."],
     ["Kinahanglan ba og app ang akong mga customer?", "Ang mga customer mogamit sa Android app. Sa website magtrabaho ang accounting, inventory ug admin staff, ug app ang gamit sa mga technician."],
     ["Kinsa ang nagtukod sa PKC BIZOFT?", "Ang PKC BIZOFT (bizoftph.com, nailhan usab nga Bizoft PH) gitukod ni Paul Kent Cairel. Si Prince AJ Y. Cuyos ang co-founder ug siya ang naghimo sa website ug app."],
@@ -262,6 +279,13 @@ const bis: HomeText = {
   contactText: "Tawag, text o message kanamo ug mobalik mi nimo.",
   call: "Tawag / text",
   facebook: "Facebook page",
+  custQ: "Customer sa PKC NetLink?",
+  custText: "Bayri ang bill, i-report ang problema ug makig-chat sa imong technician sa app.",
+  custHow: "Unsaon kini paggamit",
+  usedTitle: "Gigamit matag adlaw.",
+  usedText: "Ang PKC NetLink, usa ka internet provider sa Davao de Oro, nagpadagan sa iyang billing, bayad, repair, technician ug inventory sa PKC BIZOFT.",
+  messenger: "I-message mi sa Messenger",
+  emailUs: "I-email mi",
   footerTag: "Business systems solutions, Pilipinas",
 };
 

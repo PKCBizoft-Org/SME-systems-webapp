@@ -44,6 +44,7 @@ export default function SignupPage() {
   const businessName = businesses.find((b) => b.slug === business)?.name ?? "";
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [mobile, setMobile] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [purok, setPurok] = useState("");
@@ -254,6 +255,9 @@ export default function SignupPage() {
       p = purok.trim();
     if (!name) return setError("Please enter your full name.");
     if (!mail) return setError("Please enter your email address.");
+    const cleanMobile = mobile.replace(/[\s-]/g, "");
+    if (!/^(\+63|0)9\d{9}$/.test(cleanMobile))
+      return setError("Please enter a valid mobile number, like 09123456789. This is the number you use for GCash.");
     if (password.length < 8)
       return setError("Password must be at least 8 characters.");
     if (password !== confirmPassword)
@@ -285,6 +289,7 @@ export default function SignupPage() {
               : undefined,
           data: {
             full_name: name,
+            mobile_number: cleanMobile.startsWith("+63") ? `0${cleanMobile.slice(3)}` : cleanMobile,
             purok: p,
             barangay_code: barangayCode,
             city_municipality_code: cityCode,
@@ -373,6 +378,12 @@ export default function SignupPage() {
               {email.length > 0 && !emailLooksValid && (
                 <p className={s.hint} role="status">Enter a complete email, like name@gmail.com.</p>
               )}
+              <label className={s.label}>
+                Mobile number (GCash)
+                <input className={s.input} type="tel" inputMode="tel" autoComplete="tel" value={mobile}
+                       placeholder="09123456789"
+                       onChange={(e) => { setMobile(e.target.value); setError(""); }} />
+              </label>
               {businesses.length > 1 && (
                 <label className={s.label}>
                   Your business
