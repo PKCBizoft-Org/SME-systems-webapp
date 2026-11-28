@@ -192,7 +192,8 @@ export default async function DownloadPage({
               <p className={styles.invite}>
                 A friend invited you. Their referral code is <strong>{ref}</strong>. Download the app and enter
                 it when you sign up, or <a href={`/login/SignUp?${refQuery}`}>sign up on the web</a> with the
-                code already filled in.
+                code already filled in. Already have the app?{" "}
+                <a href={`/open-app?${refQuery}`}>Open it on sign-up</a> with the code filled in.
               </p>
             )}
 

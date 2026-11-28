@@ -5,18 +5,25 @@ import { useEffect, useState } from 'react'
 // Link target for the welcome email. Gmail will not open custom-scheme links
 // (pkcbizoft://), so the email points here and this page hands over to the
 // Android app. If the app is not installed, Android falls back to /download.
+// Referral shares use /open-app?ref=CODE: the app opens on sign-up with the code
+// filled in, or, without the app, /download?ref=CODE shows the code.
 const PACKAGE = 'com.pkcbizoft.mobile'
 
 export default function OpenAppPage() {
   const [isAndroid, setIsAndroid] = useState<boolean | null>(null)
   const [intentUrl, setIntentUrl] = useState('')
+  const [downloadHref, setDownloadHref] = useState('/download')
 
   useEffect(() => {
     const android = /android/i.test(navigator.userAgent)
-    const fallback = encodeURIComponent(`${window.location.origin}/download`)
-    const url = `intent://login#Intent;scheme=pkcbizoft;package=${PACKAGE};S.browser_fallback_url=${fallback};end`
-
+    const rawRef = new URLSearchParams(window.location.search).get('ref') ?? ''
+    const ref = rawRef.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 32)
+    const q = ref ? `?ref=${encodeURIComponent(ref)}` : ''
+    const fallback = encodeURIComponent(`${window.location.origin}/download${q}`)
+    const path = ref ? `signup${q}` : 'login'
+    const url = `intent://${path}#Intent;scheme=pkcbizoft;package=${PACKAGE};S.browser_fallback_url=${fallback};end`
     const timer = window.setTimeout(() => {
+      setDownloadHref(`/download${q}`)
       setIsAndroid(android)
       setIntentUrl(url)
       if (android) window.location.replace(url)
@@ -78,7 +85,7 @@ export default function OpenAppPage() {
         ) : null}
 
         <a
-          href="/download"
+          href={downloadHref}
           style={{
             display: 'block',
             border: '1px solid rgba(160,220,235,0.16)',
