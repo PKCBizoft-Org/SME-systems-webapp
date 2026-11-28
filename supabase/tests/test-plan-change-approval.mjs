@@ -12,6 +12,7 @@ await applyMigrations(db, [
     '20261009220000_bill_payments.sql,20261009230000_referral_payouts.sql,20261012200000_install_needs_plan_billing_day.sql,20261013170000_billing_grace_termination.sql,20261013190000_billing_schedule_final.sql,20261014085900_billing_day_new_installs_on_the_1st.sql,20261014090000_billing_video_schedule.sql,20261017090000_bill_the_install_month.sql,20261017110000_disconnection_push.sql,20261020090000_billing_day_15_25_and_more_pushes.sql,20261020110000_billing_review_fixes.sql,20261020120000_pending_payment_hold_3_days.sql,20261020130000_pending_hold_tied_to_bill.sql'
   ).split(',').filter(Boolean),
   '20261128130000_plan_change_by_approval.sql',
+  '20261128140000_plan_change_insert_guard.sql',
 ])
 await seed(db)
 
@@ -112,6 +113,31 @@ await t('an old paid-upfront scheduled request still needs its payment', async (
     values ($1, $2, 'plan_change', 'G1_P1500', 1500, 'Scheduled', now() - interval '1 day') returning id`, [ID.u3, ID.c3])).id
   eq(await one(`select public.activate_due_scheduled_plan_changes() n`).then((r) => r.n), 0)
   eq((await req(id)).status, 'Scheduled')
+})
+
+section('4. No way around the review')
+await t('a customer cannot insert an already-approved plan change directly', async () => {
+  await rejects(
+    () => as(ID.u1, `insert into public.service_requests (user_id, client_id, request_type, requested_plan, status, payment_mode, effective_at)
+      values ($1, $2, 'plan_change', 'G1_P2000', 'Scheduled', 'Approval', now() - interval '1 day')`, [ID.u1, ID.c1]),
+    /Plan & Bills/,
+  )
+})
+await t('a customer cannot set review fields on any request', async () => {
+  await rejects(
+    () => as(ID.u1, `insert into public.service_requests (user_id, client_id, request_type, status, reviewed_by) values ($1, $2, 'help', 'Pending', $1)`, [ID.u1, ID.c1]),
+    /set by staff/,
+  )
+})
+await t('repair tickets can still be filed directly', async () => {
+  await as(ID.u1, `insert into public.service_requests (user_id, client_id, request_type, issue_type, description, status) values ($1, $2, 'repair', 'No internet', 'test', 'Pending')`, [ID.u1, ID.c1])
+})
+await t('an approval-mode row with no staff reviewer is never activated', async () => {
+  const id = (await one(`insert into public.service_requests (user_id, client_id, request_type, requested_plan, requested_amount, status, payment_mode, effective_at)
+    values ($1, $2, 'plan_change', 'G1_P1500', 1500, 'Scheduled', 'Approval', now() - interval '1 day') returning id`, [ID.u1, ID.c1])).id
+  eq(await one(`select public.activate_due_scheduled_plan_changes() n`).then((r) => r.n), 0)
+  eq((await req(id)).status, 'Scheduled')
+  eq(await plan(ID.c1), 'G1_P1000')
 })
 
 summary()
