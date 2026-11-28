@@ -146,7 +146,15 @@ function Rich({ text }: { text: string }) {
   );
 }
 
-export default async function DownloadPage() {
+export default async function DownloadPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  // A shared referral link lands here as /download?ref=CODE: show the code and carry it to sign-up.
+  const rawRef = (await searchParams).ref;
+  const ref = typeof rawRef === "string" ? rawRef.trim().toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 32) : "";
+  const refQuery = ref ? `ref=${encodeURIComponent(ref)}` : "";
   const [release, businesses] = await Promise.all([getReleaseInfo(), getBusinesses()]);
   const referring = businesses.filter((b) => b.referral_enabled && Number(b.referral_reward) > 0);
 
@@ -179,6 +187,14 @@ export default async function DownloadPage() {
                 </li>
               ))}
             </ul>
+
+            {ref && (
+              <p className={styles.invite}>
+                A friend invited you. Their referral code is <strong>{ref}</strong>. Download the app and enter
+                it when you sign up, or <a href={`/login/SignUp?${refQuery}`}>sign up on the web</a> with the
+                code already filled in.
+              </p>
+            )}
 
             <div className={shared.actions}>
               {/* Plain link on purpose: this is a file download, not a page
@@ -259,7 +275,7 @@ export default async function DownloadPage() {
                     ? `Refer & Earn: ${peso(b.referral_reward)} per referral.`
                     : "No referral program right now."}
                 </p>
-                <a className={styles.businessLink} href={`/login/SignUp?business=${encodeURIComponent(b.slug ?? "")}`}>
+                <a className={styles.businessLink} href={`/login/SignUp?business=${encodeURIComponent(b.slug ?? "")}${refQuery ? `&${refQuery}` : ""}`}>
                   Create a customer account →
                 </a>
               </li>
