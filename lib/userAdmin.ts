@@ -19,6 +19,7 @@ const ROLE_LABEL: Record<string, string> = {
   technician: 'Technician',
   accounting: 'Accounting',
   inventory: 'Inventory',
+  collector: 'Collector',
   customer: 'Customer',
 }
 
@@ -163,7 +164,7 @@ export async function sendWelcomeEmail(
   // Technicians (and customers) work in the mobile app: the button opens it,
   // or sends them to the download page if it is not installed. Everyone else
   // (admin, accounting, inventory) signs in on the website.
-  const usesApp = d.role === 'technician' || d.role === 'customer'
+  const usesApp = d.role === 'technician' || d.role === 'collector' || d.role === 'customer'
   const buttonUrl = new URL(usesApp ? '/open-app' : '/login', d.origin).toString()
   const buttonLabel = usesApp ? 'Open the PKC NetLink app' : 'Sign in on the website'
   const extra = usesApp

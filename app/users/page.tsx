@@ -10,7 +10,7 @@ import { StaffVerification } from '../components/StaffVerification'
 import { EMPTY_LOCATION, LocationFields, LocationValue } from '../components/LocationFields'
 
 
-type TenantRole = 'admin' | 'technician' | 'customer' | 'accounting' | 'inventory'
+type TenantRole = 'admin' | 'technician' | 'customer' | 'accounting' | 'inventory' | 'collector'
 
 type UserRow = {
   id: string
@@ -40,6 +40,7 @@ const ROLE_ACCESS: Record<TenantRole, string> = {
   technician: 'Sees and accepts installation/repair jobs, updates client locations and installation status, uses materials.',
   accounting: 'Verifies payments, bills and receipts, and processes referral withdrawals.',
   inventory: 'Manages inventory items, kits and stock movements.',
+  collector: 'Takes cash house to house in the mobile app: finds the customer, photographs the signed receipt and sends it. Accounting checks every one; collectors cannot edit or approve anything.',
   customer: 'Own account only, through the customer portal / mobile app.',
 }
 
@@ -70,6 +71,7 @@ const ROLE_OPTIONS: { value: TenantRole; label: string }[] = [
   { value: 'technician', label: 'Technician' },
   { value: 'accounting', label: 'Accounting' },
   { value: 'inventory', label: 'Inventory' },
+  { value: 'collector', label: 'Collector (takes cash house to house, uses the app)' },
   { value: 'customer', label: 'Customer' },
 ]
 

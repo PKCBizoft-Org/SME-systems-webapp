@@ -38,6 +38,13 @@ type Submission = {
   reject_reason: string | null;
   reject_note: string | null;
   created_at: string;
+  /** Cash a collector took at the customer's house (they cannot verify it themselves). */
+  collected_by?: string | null;
+  collector_name?: string | null;
+  paid_by?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  captured_at?: string | null;
 };
 
 type ClientInfo = {
@@ -786,8 +793,35 @@ export default function PaymentVerificationPage() {
                     )}
                     <div>
                       <dt>Method</dt>
-                      <dd>{s.payment_method || "—"}</dd>
+                      <dd>{s.collected_by ? "Cash (collector)" : s.payment_method || "—"}</dd>
                     </div>
+                    {s.collected_by && (
+                      <>
+                        <div>
+                          <dt>Collected by</dt>
+                          <dd>
+                            <strong>{s.collector_name || "Collector"}</strong>
+                            {s.captured_at && <em> ({new Date(s.captured_at).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" })})</em>}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>Paid by</dt>
+                          <dd>{s.paid_by || "—"}</dd>
+                        </div>
+                        <div>
+                          <dt>Where</dt>
+                          <dd>
+                            {s.latitude != null && s.longitude != null ? (
+                              <a href={`https://www.google.com/maps?q=${s.latitude},${s.longitude}`} target="_blank" rel="noreferrer">
+                                Open map
+                              </a>
+                            ) : (
+                              <em>No location (GPS was off)</em>
+                            )}
+                          </dd>
+                        </div>
+                      </>
+                    )}
                     <div>
                       <dt>Reference no.</dt>
                       <dd className={styles.mono}>{s.reference_number || "—"}</dd>

@@ -13,7 +13,7 @@ import {
   tempPasswordMetadata,
 } from "@/lib/userAdmin";
 
-type TenantRole = "admin" | "technician" | "customer" | "accounting" | "inventory";
+type TenantRole = "admin" | "technician" | "customer" | "accounting" | "inventory" | "collector";
 
 const ALLOWED_ROLES: TenantRole[] = [
   "admin",
@@ -21,6 +21,7 @@ const ALLOWED_ROLES: TenantRole[] = [
   "customer",
   "accounting",
   "inventory",
+  "collector",
 ];
 
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });

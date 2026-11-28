@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server'
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js'
 import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
 
-const STAFF_ROLES = ['admin', 'technician', 'accounting', 'inventory']
+const STAFF_ROLES = ['admin', 'technician', 'accounting', 'inventory', 'collector']
 
 export type Caller = {
   user: User

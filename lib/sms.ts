@@ -50,7 +50,7 @@ export async function sendSms(mobile: string, message: string) {
 // ------------------------------------------------------------- billing texts
 // Plain ASCII ("PHP", not the peso sign) so each text stays a cheap 160-char GSM message.
 
-export type BillingSmsKind = 'bill_new' | 'grace_last' | 'disconnect' | 'paid'
+export type BillingSmsKind = 'bill_new' | 'grace_last' | 'disconnect' | 'paid' | 'collected'
 
 const php = (value: unknown) =>
   `PHP ${Number(value || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -60,7 +60,16 @@ const shortDate = (iso: string | null | undefined) =>
 
 export function billingSmsText(
   kind: BillingSmsKind,
-  d: { business?: string | null; name?: string | null; amount: unknown; billRef?: string | null; due?: string | null; receipt?: string | null },
+  d: {
+    business?: string | null
+    name?: string | null
+    amount: unknown
+    billRef?: string | null
+    due?: string | null
+    receipt?: string | null
+    collector?: string | null
+    hotline?: string | null
+  },
 ) {
   const biz = (d.business || 'PKC NetLink').trim()
   const first = (d.name || '').trim().split(/\s+/)[0]
@@ -75,5 +84,11 @@ export function billingSmsText(
       return `${biz}: ${hi}your service is due for disconnection. ${php(d.amount)} for ${bill} is unpaid. Pay in the app under Plan & Bills to restore it.`
     case 'paid':
       return `${biz}: ${hi}we received your payment of ${php(d.amount)}${d.receipt ? `, receipt ${d.receipt}` : ''}. Thank you!`
+    case 'collected': {
+      // The customer is the check on the collector: if they did not pay, they call right away.
+      const who = (d.collector || '').trim().split(/\s+/)[0] || 'Our collector'
+      const call = d.hotline ? `call ${d.hotline.trim()}` : `contact ${biz}`
+      return `${biz}: ${hi}${who} collected ${php(d.amount)} cash for ${bill}. Accounting will confirm it. Not you? Please ${call} right away.`
+    }
   }
 }
