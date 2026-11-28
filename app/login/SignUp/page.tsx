@@ -549,7 +549,7 @@ export default function SignupPage() {
                   {submitting ? "Creating account…" : "Create account"}
                 </button>
                 <p className={sx.fine}>
-                  This creates your customer account{businessName ? ` with ${businessName}` : ""}. You will use it in the BIZOFT app to see your bills, pay and ask for repairs.
+                  This creates your customer account{businessName ? ` with ${businessName}` : ""}. You will use it in the PKC NetLink app to see your bills, pay and ask for repairs.
                 </p>
               </div>
             </div>

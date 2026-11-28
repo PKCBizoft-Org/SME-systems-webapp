@@ -7,7 +7,7 @@ import { PhoneDemo } from "./PhoneDemo";
 
 export const metadata: Metadata = {
   title: "Get the app",
-  description: "Download the BIZOFT Android app: customers of businesses on BIZOFT pay bills, follow requests and chat with technicians. Technicians run their jobs in it too.",
+  description: "Download the PKC NetLink Android app, powered by BIZOFT: customers pay bills, follow requests and chat with technicians. Technicians run their jobs in it too.",
 };
 
 const REPO = "pkcbizoft26gh/pkc-bizoft-mobile";
@@ -173,10 +173,10 @@ export default async function DownloadPage({
         <section className={`${styles.section} ${styles.hero}`}>
           <div>
             <p className={shared.kicker}>Android app</p>
-            <h1 className={shared.title}>The BIZOFT app.</h1>
+            <h1 className={shared.title}>The PKC NetLink app.</h1>
             <p className={shared.lead}>
-              One app for the customers and technicians of every business on BIZOFT. Sign in and it shows
-              your own provider: your bills, payments, requests and a chat with your technician.
+              Customers check their account, pay bills, follow requests and chat with their technician.
+              Technicians run their jobs from it. Powered by BIZOFT.
             </p>
 
             <ul className={styles.facts} aria-label="App details">
@@ -209,7 +209,7 @@ export default async function DownloadPage({
 
             <p className={styles.note}>
               Android only for now. An iPhone version isn&apos;t available yet. The file is hosted on
-              GitHub and is the official BIZOFT build.
+              GitHub and is the official PKC NetLink build.
             </p>
           </div>
 
