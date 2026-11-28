@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getCaller, hasTenantRole, isSessionVerified, verifySecondaryPassword } from '@/lib/serverSecurity'
 import { smtpConfigured } from '@/lib/mailer'
 import { sendApprovedEmail } from '@/lib/notifyEmail'
+import { textCustomer } from '@/lib/billingSms'
 
 // Same rule as verifying a payment: large amounts need the secondary password again.
 const SECONDARY_THRESHOLD = Number(process.env.APPROVAL_SECONDARY_THRESHOLD || 1500)
@@ -64,6 +65,7 @@ export async function POST(request: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
 
   const result = data as {
+    payment_uuid?: string
     receipt_number?: string
     amount?: number
     bill_id?: string
@@ -94,5 +96,16 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok: true, result, emailed })
+  // Text too (once per payment); never undoes the payment.
+  const texted = result.payment_uuid
+    ? (await textCustomer(caller.admin, {
+        refId: result.payment_uuid,
+        kind: 'paid',
+        clientId: (await caller.admin.from('billing').select('client_id').eq('id', billingId).maybeSingle()).data?.client_id,
+        amount: result.amount,
+        receipt: result.receipt_number,
+      })) === 'sent'
+    : false
+
+  return NextResponse.json({ ok: true, result, emailed, texted })
 }

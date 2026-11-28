@@ -59,4 +59,28 @@ export async function smsTargetForClient(admin: SupabaseClient, clientId: string
   return { tenantId: data.tenant_id as string, name: data.customer_name as string | null, business: tenant.name || null, mobile }
 }
 
+// Texts one customer about a bill or payment, once per (refId, kind). Looks up their
+// number and business; does nothing when they have none or texts are off. Never throws.
+export async function textCustomer(
+  admin: SupabaseClient,
+  row: { refId: string; kind: BillingSmsKind; clientId: string } & Omit<Parameters<typeof billingSmsText>[1], 'business' | 'name'>,
+): Promise<'sent' | 'skipped' | 'failed'> {
+  try {
+    const target = await smsTargetForClient(admin, row.clientId)
+    if (!target) return 'skipped'
+    const { refId, kind, clientId, ...fields } = row
+    return await sendBillingSmsOnce(admin, {
+      refId,
+      kind,
+      tenantId: target.tenantId,
+      clientId,
+      mobile: target.mobile,
+      text: billingSmsText(kind, { ...fields, business: target.business, name: target.name }),
+    })
+  } catch (err) {
+    console.error(`Customer SMS (${row.kind}) failed:`, err)
+    return 'failed'
+  }
+}
+
 export { billingSmsText }

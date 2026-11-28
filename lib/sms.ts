@@ -47,10 +47,43 @@ export async function sendSms(mobile: string, message: string) {
   return recipient
 }
 
+// One message to many numbers (outage advisories). Semaphore takes up to 1,000
+// comma-separated numbers per call. Returns how many were queued.
+export async function sendBulkSms(mobiles: string[], message: string) {
+  const apiKey = process.env.SEMAPHORE_API_KEY
+  if (!apiKey) throw new Error('SEMAPHORE_API_KEY is not set.')
+  const numbers = [...new Set(mobiles.map(normalizePhilippineMobile).filter((n) => /^639\d{9}$/.test(n)))]
+  let queued = 0
+  for (let i = 0; i < numbers.length; i += 1000) {
+    const form = new URLSearchParams({ apikey: apiKey, number: numbers.slice(i, i + 1000).join(','), message })
+    if (process.env.SEMAPHORE_SENDER_NAME) form.set('sendername', process.env.SEMAPHORE_SENDER_NAME)
+    const response = await fetch('https://api.semaphore.co/api/v4/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+      cache: 'no-store',
+    })
+    const body = await response.json().catch(() => null)
+    if (!response.ok || !Array.isArray(body)) {
+      throw new Error(`The SMS provider did not queue the advisory: ${JSON.stringify(body)?.slice(0, 200)}`)
+    }
+    queued += body.filter((m) => String(m?.status || '').toLowerCase() !== 'failed').length
+  }
+  return queued
+}
+
 // ------------------------------------------------------------- billing texts
 // Plain ASCII ("PHP", not the peso sign) so each text stays a cheap 160-char GSM message.
 
-export type BillingSmsKind = 'bill_new' | 'grace_last' | 'disconnect' | 'paid' | 'collected'
+export type BillingSmsKind =
+  | 'bill_new'
+  | 'due_soon'
+  | 'grace_last'
+  | 'disconnect'
+  | 'submitted'
+  | 'paid'
+  | 'rejected'
+  | 'collected'
 
 const php = (value: unknown) =>
   `PHP ${Number(value || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -69,15 +102,25 @@ export function billingSmsText(
     receipt?: string | null
     collector?: string | null
     hotline?: string | null
+    billType?: string | null
+    reason?: string | null
   },
 ) {
   const biz = (d.business || 'PKC NetLink').trim()
   const first = (d.name || '').trim().split(/\s+/)[0]
   const hi = first ? `Hi ${first}, ` : ''
-  const bill = d.billRef ? `bill ${d.billRef}` : 'your bill'
+  // "installation fee bill INS-0001", "bill SAM-00012" (monthly)
+  const kindLabel = d.billType && d.billType !== 'Monthly' ? `${d.billType.toLowerCase()} bill` : 'bill'
+  const bill = d.billRef ? `${kindLabel} ${d.billRef}` : `your ${kindLabel}`
   switch (kind) {
     case 'bill_new':
       return `${biz}: ${hi}${bill} for ${php(d.amount)} is out, due ${shortDate(d.due)}. Pay in the app under Plan & Bills.`
+    case 'due_soon':
+      return `${biz}: ${hi}reminder: ${bill} for ${php(d.amount)} is due on ${shortDate(d.due)}. Pay in the app under Plan & Bills.`
+    case 'submitted':
+      return `${biz}: ${hi}we got your payment of ${php(d.amount)}${d.billRef ? ` for ${bill}` : ''}. Accounting will check it and text you once it is approved.`
+    case 'rejected':
+      return `${biz}: ${hi}your payment of ${php(d.amount)} was not approved${d.reason ? ` (${d.reason})` : ''}. Please check it in the app and send it again.`
     case 'grace_last':
       return `${biz}: ${hi}${php(d.amount)} for ${bill} is still unpaid. Today is the last day to pay to avoid disconnection tomorrow.`
     case 'disconnect':

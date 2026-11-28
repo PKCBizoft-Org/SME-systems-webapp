@@ -10,6 +10,7 @@ await db.exec(`
   create table if not exists public.profiles (id uuid primary key, email text, role text);
   create table if not exists public.user_profiles (user_id uuid primary key, full_name text, purok text, mobile_number text);
   alter table auth.users add column if not exists raw_user_meta_data jsonb;
+  alter table public.user_profiles add column if not exists employee_number text, add column if not exists approval_status text, add column if not exists date_hired date;
 `)
 await applyMigrations(db, [
   ...(
@@ -17,6 +18,8 @@ await applyMigrations(db, [
     '20261009220000_bill_payments.sql,20261009230000_referral_payouts.sql,20261012200000_install_needs_plan_billing_day.sql,20261013170000_billing_grace_termination.sql,20261013190000_billing_schedule_final.sql,20261014085900_billing_day_new_installs_on_the_1st.sql,20261014090000_billing_video_schedule.sql,20261017090000_bill_the_install_month.sql,20261017110000_disconnection_push.sql,20261020090000_billing_day_15_25_and_more_pushes.sql,20261020110000_billing_review_fixes.sql,20261020120000_pending_payment_hold_3_days.sql,20261020130000_pending_hold_tied_to_bill.sql'
   ).split(',').filter(Boolean),
   '20261128150000_collector_cash.sql',
+  '20261128160000_collector_name_trusted.sql',
+  '20261128180000_user_profiles_lock.sql',
 ])
 await seed(db)
 
@@ -122,6 +125,17 @@ await t('cash still waiting from yesterday shows up for the morning email', asyn
   await db.exec(`update public.payment_submissions set created_at = now() - interval '1 day' where id = '${r.id}'`)
   const rows = await q(`select collector, payments, amount from public.collector_cash_not_handed_in()`)
   eq(rows.length, 1); eq(rows[0].collector, 'Juan Collector'); eq(Number(rows[0].amount), 750)
+})
+
+section('5. Staff ID and approval are admin-only')
+await t('a user can edit their name but not their staff ID or approval', async () => {
+  await db.exec(`grant select, insert, update on public.user_profiles to authenticated`)
+  await db.exec(`insert into public.user_profiles (user_id, full_name, employee_number, approval_status) values ('${COL}', 'Juan', 'COL-0001', 'approved')`)
+  await as(COL, `update public.user_profiles set full_name = 'Juan D.' where user_id = $1`, [COL])
+  await rejects(() => as(COL, `update public.user_profiles set employee_number = 'ADM-0001' where user_id = $1`, [COL]), /set by an admin/)
+  await rejects(() => as(COL, `update public.user_profiles set approval_status = 'approved', date_hired = current_date where user_id = $1`, [COL]), /set by an admin/)
+  await rejects(() => as(ID.u3, `insert into public.user_profiles (user_id, approval_status) values ($1, 'approved')`, [ID.u3]), /set by an admin/)
+  await as(ID.u1, `insert into public.user_profiles (user_id, full_name) values ($1, 'New')`, [ID.u1])
 })
 
 summary()

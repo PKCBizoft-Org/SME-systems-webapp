@@ -90,6 +90,7 @@ export async function GET(request: NextRequest) {
         amount: number
         bill_ref: string | null
         due_date: string | null
+        bill_type: string | null
       }[]
       let failStreak = 0
       for (const row of rows.slice(0, MAX_SMS_PER_RUN)) {
@@ -106,6 +107,7 @@ export async function GET(request: NextRequest) {
             amount: row.amount,
             billRef: row.bill_ref,
             due: row.due_date,
+            billType: row.bill_type,
           }),
         })
         if (result === 'sent') { smsSent += 1; failStreak = 0 }

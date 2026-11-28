@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getCaller, hasTenantRole, isSessionVerified } from '@/lib/serverSecurity'
 import { smtpConfigured } from '@/lib/mailer'
 import { sendRejectedEmail } from '@/lib/notifyEmail'
+import { textCustomer } from '@/lib/billingSms'
 
 const REJECT_REASONS = ['Wrong amount', 'Reference not found', 'Blurry receipt', 'Reference already used', 'Other']
 
@@ -67,5 +68,16 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok: true, emailed, kind: result.kind })
+  const { data: rejected } = await caller.admin.from('payment_submissions').select('client_id').eq('id', submissionId).maybeSingle()
+  const texted = rejected?.client_id
+    ? (await textCustomer(caller.admin, {
+        refId: submissionId,
+        kind: 'rejected',
+        clientId: rejected.client_id,
+        amount: result.amount,
+        reason: result.reason || reason,
+      })) === 'sent'
+    : false
+
+  return NextResponse.json({ ok: true, emailed, texted, kind: result.kind })
 }

@@ -10,6 +10,8 @@ const { db } = await createDb()
 await db.exec(`
   create table if not exists public.profiles (id uuid primary key, email text, role text);
   create table if not exists public.user_profiles (user_id uuid primary key, full_name text, purok text, mobile_number text);
+  create table if not exists public.outages (id uuid primary key default gen_random_uuid(), tenant_id uuid, areas text[] not null default '{}',
+    title text, message text, ends_at timestamptz, resolved_at timestamptz, created_at timestamptz default now());
 `)
 await applyMigrations(db, [
   ...(
@@ -19,6 +21,7 @@ await applyMigrations(db, [
   '20261103160000_referral_both_active.sql',
   '20261128100000_multi_business_referrals.sql',
   '20261128120000_billing_sms.sql',
+  '20261128170000_sms_alerts.sql',
 ])
 await seed(db)
 
@@ -88,7 +91,32 @@ await t('terminated customer: nothing', async () => {
   eq(await kinds(), 'disconnect:SAM-GRACE')
 })
 
-section('5. Locked down')
+section('5. Every bill type, and the 3-day reminder')
+await t('an installation fee bill is texted too, with its type', async () => {
+  await addBill(db, { client: ID.c1, billId: 'INS-001', amount: 1500, dueOffset: 10, periodStartOffset: 200 })
+  await db.exec(`update public.billing set bill_type = 'Installation Fee', bill_date = ${today} where bill_id = 'INS-001'`)
+  const row = (await pending()).find((r) => r.bill_ref === 'INS-001')
+  ok(row && row.kind === 'bill_new', JSON.stringify(await pending()))
+  eq((await q(`select bill_type from public.pending_billing_sms() where bill_ref = 'INS-001'`))[0].bill_type, 'Installation Fee')
+})
+await t('3 days before the due date: a reminder (not for a bill that just came out)', async () => {
+  await db.exec(`update public.billing set due_date = ${today} + 3 where bill_id = 'INS-001'`)
+  eq((await pending()).filter((r) => r.bill_ref === 'INS-001').map((r) => r.kind).join(','), 'bill_new')
+  await db.exec(`update public.billing set bill_date = ${today} - 10 where bill_id = 'INS-001'`)
+  eq((await pending()).filter((r) => r.bill_ref === 'INS-001').map((r) => r.kind).join(','), 'due_soon')
+})
+
+section('6. Outage advisories')
+await t('active customers in the outage area with a number are texted, app or no app', async () => {
+  await db.exec(`update public.clients set area = 'Purok 3 Magugpo' where id = '${ID.c1}'; update public.clients set area = 'Visayan Village' where id = '${ID.c3}'`)
+  const id = (await q(`insert into public.outages (tenant_id, areas, title, message) values ($1, '{magugpo}', 'Fiber cut', 'Repair ongoing') returning id`, [ID.tenant]))[0].id
+  const rows = await q(`select client_id, mobile from public.outage_sms_audience($1)`, [id])
+  eq(rows.map((r) => r.mobile).join(','), '09170000001')
+  const all = (await q(`insert into public.outages (tenant_id, title) values ($1, 'Maintenance') returning id`, [ID.tenant]))[0].id
+  eq((await q(`select * from public.outage_sms_audience($1)`, [all])).length, 2) // no areas: every active customer
+})
+
+section('7. Locked down')
 await t('customers cannot call it or read the log', async () => {
   const f = (await q(`select has_function_privilege('authenticated', 'public.pending_billing_sms()', 'execute') x`))[0].x
   const tb = (await q(`select has_table_privilege('authenticated', 'public.sms_sent', 'select') x`))[0].x

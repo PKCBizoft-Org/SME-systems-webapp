@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { textCustomer } from '@/lib/billingSms'
 import { getCaller, hasTenantRole, isSessionVerified } from '@/lib/serverSecurity'
 
 import { BILL_TYPES_BY_HAND, RECONNECTION_FEE } from '@/lib/billingSchedule'
@@ -45,5 +46,19 @@ export async function POST(request: NextRequest) {
   })
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
 
-  return NextResponse.json({ ok: true, result: data })
+  // Text the customer now (the morning job would otherwise send it tomorrow; once either way).
+  const bill = data as { id?: string; bill_id?: string; bill_type?: string; amount?: number; due_date?: string } | null
+  const texted = bill?.id
+    ? (await textCustomer(caller.admin, {
+        refId: bill.id,
+        kind: 'bill_new',
+        clientId,
+        amount: bill.amount ?? amount,
+        billRef: bill.bill_id,
+        billType: bill.bill_type || billType,
+        due: bill.due_date || dueDate,
+      })) === 'sent'
+    : false
+
+  return NextResponse.json({ ok: true, result: data, texted })
 }
