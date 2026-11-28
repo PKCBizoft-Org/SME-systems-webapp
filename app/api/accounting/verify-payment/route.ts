@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getCaller, hasTenantRole, isSessionVerified, verifySecondaryPassword } from '@/lib/serverSecurity'
 import { smtpConfigured } from '@/lib/mailer'
 import { sendApprovedEmail } from '@/lib/notifyEmail'
+import { billingSmsText, sendBillingSmsOnce, smsTargetForClient } from '@/lib/billingSms'
 
 // Payments at or above this amount need the accountant's secondary password again.
 const SECONDARY_THRESHOLD = Number(process.env.APPROVAL_SECONDARY_THRESHOLD || 1500)
@@ -93,5 +94,29 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok: true, result, emailed })
+  // Text the customer too (once per submission). Like the email, it never undoes the payment.
+  let texted = false
+  try {
+    const target = await smsTargetForClient(caller.admin, sub.client_id)
+    if (target) {
+      texted =
+        (await sendBillingSmsOnce(caller.admin, {
+          refId: sub.id,
+          kind: 'paid',
+          tenantId: sub.tenant_id,
+          clientId: sub.client_id,
+          mobile: target.mobile,
+          text: billingSmsText('paid', {
+            business: target.business,
+            name: target.name,
+            amount: result.amount ?? amount,
+            receipt: result.receipt_number,
+          }),
+        })) === 'sent'
+    }
+  } catch (err) {
+    console.error('Approval SMS failed:', err)
+  }
+
+  return NextResponse.json({ ok: true, result, emailed, texted })
 }

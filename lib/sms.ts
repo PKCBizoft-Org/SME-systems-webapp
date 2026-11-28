@@ -35,5 +35,45 @@ export async function sendSms(mobile: string, message: string) {
   })
 
   if (!response.ok) throw new Error(`The SMS provider rejected the request (${response.status}).`)
+  // Semaphore answers 200 with an array of messages; anything else (e.g. an error
+  // object about credits or the sender name) means nothing was queued.
+  const body = await response.json().catch(() => null)
+  if (!Array.isArray(body) || body.length === 0) {
+    throw new Error(`The SMS provider did not queue the message: ${JSON.stringify(body)?.slice(0, 200)}`)
+  }
+  if (body.some((m) => String(m?.status || '').toLowerCase() === 'failed')) {
+    throw new Error('The SMS provider marked the message as failed.')
+  }
   return recipient
+}
+
+// ------------------------------------------------------------- billing texts
+// Plain ASCII ("PHP", not the peso sign) so each text stays a cheap 160-char GSM message.
+
+export type BillingSmsKind = 'bill_new' | 'grace_last' | 'disconnect' | 'paid'
+
+const php = (value: unknown) =>
+  `PHP ${Number(value || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+const shortDate = (iso: string | null | undefined) =>
+  iso ? new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''
+
+export function billingSmsText(
+  kind: BillingSmsKind,
+  d: { business?: string | null; name?: string | null; amount: unknown; billRef?: string | null; due?: string | null; receipt?: string | null },
+) {
+  const biz = (d.business || 'PKC NetLink').trim()
+  const first = (d.name || '').trim().split(/\s+/)[0]
+  const hi = first ? `Hi ${first}, ` : ''
+  const bill = d.billRef ? `bill ${d.billRef}` : 'your bill'
+  switch (kind) {
+    case 'bill_new':
+      return `${biz}: ${hi}${bill} for ${php(d.amount)} is out, due ${shortDate(d.due)}. Pay in the app under Plan & Bills.`
+    case 'grace_last':
+      return `${biz}: ${hi}${php(d.amount)} for ${bill} is still unpaid. Today is the last day to pay to avoid disconnection tomorrow.`
+    case 'disconnect':
+      return `${biz}: ${hi}your service is due for disconnection. ${php(d.amount)} for ${bill} is unpaid. Pay in the app under Plan & Bills to restore it.`
+    case 'paid':
+      return `${biz}: ${hi}we received your payment of ${php(d.amount)}${d.receipt ? `, receipt ${d.receipt}` : ''}. Thank you!`
+  }
 }

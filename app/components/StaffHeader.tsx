@@ -96,6 +96,7 @@ const GROUPS: { key: GroupKey; label: string; roles: string[]; badge?: Item["bad
       { label: "Collections", href: "/accounting/collections" },
       { label: "Money (cash, expenses, profit)", href: "/accounting/money" },
       { label: "Referral payouts", href: "/accounting/referrals", badge: "withdrawals" },
+      { label: "Plan changes", href: "/accounting/plan-changes" },
       { label: "Plans & prices", href: "/accounting/plans" },
       { label: "Reports", href: "/accounting/reports" },
       { label: "Billing audit", href: "/accounting/audit", adminOnly: true },
