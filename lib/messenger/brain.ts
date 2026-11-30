@@ -139,8 +139,8 @@ const R: Record<string, Lines> = {
     en: ['To see your account, let’s link it first. 😊 What mobile number is registered with {biz}? (e.g. 09171234567)', 'Sure! First, what’s the mobile number on your {biz} account? I’ll text you a code to link it.'],
   },
   codeSent: {
-    ceb: ['Salamat! Nag-send ko og 6-digit code sa number nga nag-end og {last4}. I-type lang dinhi ang code. 📲', 'Sige, gipadala na nako ang code sa imong number (…{last4}). I-reply lang dinhi ang 6 ka numero.'],
-    en: ['Thanks! I sent a 6-digit code to the number ending in {last4}. Just type the code here. 📲', 'Done — the code is on its way to your number (…{last4}). Reply here with the 6 digits.'],
+    ceb: ['Salamat! Kung naka-register ang number nga nag-end og {last4}, naa nay 6-digit code nga padulong. I-type lang dinhi ang code. 📲 Walay text sulod 5 minutos? I-check ang number o i-type ang "agent".', 'Sige! Kung kini nga number (…{last4}) ang naa sa imong account, gipadala na nako ang code. I-reply lang dinhi ang 6 ka numero. Wala nakadawat? I-type ang "agent".'],
+    en: ['Thanks! If the number ending in {last4} is on an account, a 6-digit code is on its way. Just type it here. 📲 No text in 5 minutes? Check the number or type "agent".', 'Got it — if …{last4} is the number on your account, the code is on its way. Reply here with the 6 digits. Nothing came? Type "agent".'],
   },
   codeWrong: {
     ceb: ['Murag sayop ang code. 🤔 Palihug i-check ug sulayi usab.', 'Dili mo-match ang code. Tan-awa usab ang text ug i-type ang 6 ka numero.'],

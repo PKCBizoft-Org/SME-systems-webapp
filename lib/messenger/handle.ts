@@ -96,13 +96,15 @@ export async function handleMessage(
       await update({ awaiting: 'mobile', link_code_hash: null })
       return { reply: say('codeExpired', lang), intent: 'link_code_expired' }
     }
-    if (thread.link_attempts >= MAX_CODE_ATTEMPTS) {
+    // Count the guess in the database first (atomic), so parallel guesses can't beat the limit.
+    const { data: attempt } = await admin.rpc('messenger_code_attempt', { p_psid: thread.psid })
+    if (typeof attempt !== 'number') {
       await update({ awaiting: null, link_code_hash: null, needs_staff: true })
       return { reply: say('tooManyCodes', lang), intent: 'link_locked' }
     }
     if (hashCode(thread.psid, code) !== thread.link_code_hash) {
-      await update({ link_attempts: thread.link_attempts + 1 })
-      return { reply: say('codeWrong', lang), intent: 'link_code_wrong' }
+      if (attempt >= MAX_CODE_ATTEMPTS) await update({ awaiting: null, link_code_hash: null, needs_staff: true })
+      return { reply: say(attempt >= MAX_CODE_ATTEMPTS ? 'tooManyCodes' : 'codeWrong', lang), intent: 'link_code_wrong' }
     }
     await update({
       client_id: thread.pending_client_id, linked_at: new Date().toISOString(), pending_client_id: null,
@@ -166,6 +168,13 @@ async function sendLinkCode(
   const sentToday = thread.codes_sent_day === today ? thread.codes_sent_count : 0
   if (sentToday >= MAX_CODES_PER_DAY) return { reply: say('tooManyCodes', lang), intent: 'link_rate_limited' }
 
+  // Every request counts against the number (3 a day) and the business (30 an hour),
+  // under a database lock, whichever Messenger account asks.
+  const { data: claim, error: claimError } = await admin.rpc('messenger_claim_link_request', {
+    p_tenant: thread.tenant_id, p_mobile: mobile, p_psid: thread.psid,
+  })
+  if (claimError || claim !== 'ok') return { reply: say('tooManyCodes', lang), intent: 'link_rate_limited' }
+
   // Match on the last 4 digits in SQL, then compare the full normalized number.
   const { data: candidates } = await admin
     .from('clients')
@@ -175,8 +184,12 @@ async function sendLinkCode(
     .limit(50)
   const matches = (candidates || []).filter((c) => c.mobile_number && normalizePhilippineMobile(c.mobile_number) === mobile)
   if (matches.length === 0) {
-    await update({ awaiting: 'mobile', needs_staff: true })
-    return { reply: say('mobileNotFound', lang), intent: 'link_not_found' }
+    // Same reply as a real send, so the bot can't be used to check who is a customer.
+    await update({
+      pending_client_id: null, link_code_hash: null, link_code_expires_at: null, awaiting: 'code',
+      needs_staff: true, codes_sent_day: today, codes_sent_count: sentToday + 1,
+    })
+    return { reply: say('codeSent', lang, { last4: mobile.slice(-4) }), intent: 'link_not_found' }
   }
   // Several accounts on one number: prefer an active one; staff can relink by hand.
   const pick = matches.find((c) => /active/i.test(String(c.account_status || ''))) || matches[0]
