@@ -70,7 +70,19 @@ export async function handleMessage(
   text: string,
   fbName: string | null,
 ): Promise<Outcome> {
-  const lang: Lang = detectLang(text)
+  let lang: Lang = detectLang(text)
+  // A bare number or code has no language: keep the one the customer was using.
+  if (!/[a-z]{2,}/i.test(text)) {
+    const { data: recent } = await admin
+      .from('messenger_messages')
+      .select('body')
+      .eq('psid', thread.psid)
+      .eq('direction', 'in')
+      .order('created_at', { ascending: false })
+      .limit(6)
+    const worded = (recent || []).map((r) => String(r.body || '')).find((b) => /[a-z]{2,}/i.test(b))
+    if (worded) lang = detectLang(worded)
+  }
   const update = (patch: Record<string, unknown>) => admin.from('messenger_threads').update(patch).eq('psid', thread.psid)
 
   const { data: tenant } = await admin.from('tenants').select('name, hotline').eq('id', thread.tenant_id).maybeSingle()
