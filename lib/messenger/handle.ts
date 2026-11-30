@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { createHash, randomInt } from 'node:crypto'
+import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { classify, detectLang, disconnectNote, extractCode, extractMobile, issueType, peso, say, type Lang } from './brain'
 import { normalizePhilippineMobile, sendSms, smsConfigured } from '@/lib/sms'
 
@@ -9,7 +9,6 @@ import { normalizePhilippineMobile, sendSms, smsConfigured } from '@/lib/sms'
 
 export const PAUSE_HOURS = 12          // bot stays quiet this long after a staff reply
 const CODE_TTL_MIN = 10
-const MAX_CODES_PER_DAY = 3
 const MAX_CODE_ATTEMPTS = 5
 
 type Thread = {
@@ -102,7 +101,7 @@ export async function handleMessage(
       await update({ awaiting: null, link_code_hash: null, needs_staff: true })
       return { reply: say('tooManyCodes', lang), intent: 'link_locked' }
     }
-    if (hashCode(thread.psid, code) !== thread.link_code_hash) {
+    if (!thread.pending_client_id || hashCode(thread.psid, code) !== thread.link_code_hash) {
       if (attempt >= MAX_CODE_ATTEMPTS) await update({ awaiting: null, link_code_hash: null, needs_staff: true })
       return { reply: say(attempt >= MAX_CODE_ATTEMPTS ? 'tooManyCodes' : 'codeWrong', lang), intent: 'link_code_wrong' }
     }
@@ -166,14 +165,7 @@ async function sendLinkCode(
 ): Promise<Outcome> {
   const today = manilaDay()
   const sentToday = thread.codes_sent_day === today ? thread.codes_sent_count : 0
-  if (sentToday >= MAX_CODES_PER_DAY) return { reply: say('tooManyCodes', lang), intent: 'link_rate_limited' }
-
-  // Every request counts against the number (3 a day) and the business (30 an hour),
-  // under a database lock, whichever Messenger account asks.
-  const { data: claim, error: claimError } = await admin.rpc('messenger_claim_link_request', {
-    p_tenant: thread.tenant_id, p_mobile: mobile, p_psid: thread.psid,
-  })
-  if (claimError || claim !== 'ok') return { reply: say('tooManyCodes', lang), intent: 'link_rate_limited' }
+  const codeSent: Outcome = { reply: say('codeSent', lang, { last4: mobile.slice(-4) }), intent: 'link_code_sent' }
 
   // Match on the last 4 digits in SQL, then compare the full normalized number.
   const { data: candidates } = await admin
@@ -183,39 +175,40 @@ async function sendLinkCode(
     .ilike('mobile_number', `%${mobile.slice(-4)}`)
     .limit(50)
   const matches = (candidates || []).filter((c) => c.mobile_number && normalizePhilippineMobile(c.mobile_number) === mobile)
-  if (matches.length === 0) {
-    // Same reply as a real send, so the bot can't be used to check who is a customer.
-    await update({
-      pending_client_id: null, link_code_hash: null, link_code_expires_at: null, awaiting: 'code',
-      needs_staff: true, codes_sent_day: today, codes_sent_count: sentToday + 1,
-    })
-    return { reply: say('codeSent', lang, { last4: mobile.slice(-4) }), intent: 'link_not_found' }
-  }
   // Several accounts on one number: prefer an active one; staff can relink by hand.
-  const pick = matches.find((c) => /active/i.test(String(c.account_status || ''))) || matches[0]
+  const pick = matches.find((c) => /active/i.test(String(c.account_status || ''))) || matches[0] || null
+  const willSend = Boolean(pick) && smsConfigured()
 
-  if (!smsConfigured()) {
-    await update({ needs_staff: true })
-    return { reply: say('error', lang), intent: 'link_sms_off' }
-  }
+  // Limits, under one database lock: 5 requests a day per Messenger user (any number),
+  // and only for texts that really go out, 5 a day per number and 30 an hour per business.
+  // Not-found numbers can't use up a real customer's or the business's quota.
+  const { data: claim, error: claimError } = await admin.rpc('messenger_claim_link_request', {
+    p_tenant: thread.tenant_id, p_mobile: mobile, p_psid: thread.psid, p_send: willSend,
+  })
+  if (claimError || claim !== 'ok') return { reply: say('tooManyCodes', lang), intent: 'link_rate_limited' }
+
+  // From here every path looks the same to the person chatting: "code sent", then
+  // guesses count as wrong until the limit. Only a real send can ever link.
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
   await update({
-    pending_client_id: pick.id,
-    link_code_hash: hashCode(thread.psid, code),
+    pending_client_id: willSend ? pick!.id : null,
+    link_code_hash: willSend ? hashCode(thread.psid, code) : hashCode(thread.psid, randomBytes(16).toString('hex')),
     link_code_expires_at: new Date(Date.now() + CODE_TTL_MIN * 60_000).toISOString(),
     link_attempts: 0,
     awaiting: 'code',
+    ...(willSend ? {} : { needs_staff: true }),
     codes_sent_day: today,
     codes_sent_count: sentToday + 1,
   })
+  if (!willSend) return { ...codeSent, intent: pick ? 'link_sms_off' : 'link_not_found' }
   try {
     await sendSms(mobile, `${biz}: Your Messenger link code is ${code}. It expires in ${CODE_TTL_MIN} minutes. Do not share it with anyone.`)
   } catch (err) {
     console.error('Messenger link SMS failed:', err instanceof Error ? err.message : err)
-    await update({ awaiting: 'mobile', link_code_hash: null, needs_staff: true })
-    return { reply: say('error', lang), intent: 'link_sms_failed' }
+    await update({ pending_client_id: null, needs_staff: true })
+    return { ...codeSent, intent: 'link_sms_failed' }
   }
-  return { reply: say('codeSent', lang, { last4: mobile.slice(-4) }), intent: 'link_code_sent' }
+  return codeSent
 }
 
 async function billReply(admin: SupabaseClient, client: Client, lang: Lang): Promise<string> {
