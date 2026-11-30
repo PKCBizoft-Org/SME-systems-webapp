@@ -98,7 +98,7 @@ export async function GET(request: NextRequest) {
 
     const { data: memberships, error: membershipError } = await adminClient
       .from("tenant_users")
-      .select("user_id, role")
+      .select("user_id, role, can_collect")
       .eq("tenant_id", tenantId);
 
     if (membershipError) {
@@ -213,6 +213,7 @@ export async function GET(request: NextRequest) {
         email: authUser?.email || profile?.email || "(no email on file)",
         profileRole: profile?.role || null,
         tenantRole: m.role,
+        canCollect: Boolean(m.can_collect),
         status: authUser?.last_sign_in_at ? "active" : "pending",
         fullName: detailsMap.get(m.user_id)?.full_name || null,
         employeeNumber: detailsMap.get(m.user_id)?.employee_number || null,
