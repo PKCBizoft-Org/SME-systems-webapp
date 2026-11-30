@@ -8,6 +8,7 @@ import { formatDate, formatPeso } from "@/lib/format";
 import { StaffHeader } from "../../../components/StaffHeader";
 import { PkcLoader } from "../../../components/PkcLoader";
 import styles from "./receipt.module.css";
+import { useBusinessName } from "@/app/components/useBusinessName";
 
 type Receipt = {
   receipt_number: string | null;
@@ -29,6 +30,8 @@ type Receipt = {
 const supabase = createClient();
 
 export default function ReceiptPage() {
+  // The business this page is for (e.g. PKC NetLink), not the platform name.
+  const businessName = useBusinessName() || "PKC BIZOFT";
   const router = useRouter();
   const params = useParams<{ paymentId: string }>();
 
@@ -146,7 +149,7 @@ export default function ReceiptPage() {
               <strong>{formatPeso(receipt.amount)}</strong>
             </div>
 
-            <p className={styles.thanks}>Thank you for choosing PKC BIZOFT. This receipt was issued electronically and is valid without a signature.</p>
+            <p className={styles.thanks}>Thank you for choosing {businessName}. This receipt was issued electronically and is valid without a signature.</p>
           </article>
         )}
       </div>

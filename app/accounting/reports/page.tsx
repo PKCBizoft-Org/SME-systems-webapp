@@ -8,6 +8,7 @@ import { formatDate, formatPeso } from "@/lib/format";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "./reports.module.css";
+import { useBusinessName } from "@/app/components/useBusinessName";
 
 type Tab = "daily" | "overdue" | "statement" | "export";
 
@@ -84,6 +85,8 @@ function isOpen(status: string | null) {
 }
 
 export default function ReportsPage() {
+  // The business this page is for (e.g. PKC NetLink), not the platform name.
+  const businessName = useBusinessName() || "PKC BIZOFT";
   const router = useRouter();
 
   const [checking, setChecking] = useState(true);
@@ -369,7 +372,7 @@ export default function ReportsPage() {
               </button>
             </div>
 
-            <h2 className={styles.printTitle}>PKC BIZOFT — Daily collection report, {formatDate(date)}</h2>
+            <h2 className={styles.printTitle}>{businessName} — Daily collection report, {formatDate(date)}</h2>
 
             <div className={styles.cards}>
               <div className={styles.card}>
@@ -511,7 +514,7 @@ export default function ReportsPage() {
             ) : (
               <>
                 <h2 className={styles.printTitle}>
-                  PKC BIZOFT — Statement of account: {selected.customer_name} {selected.account_id ? `(${selected.account_id})` : ""}
+                  {businessName} — Statement of account: {selected.customer_name} {selected.account_id ? `(${selected.account_id})` : ""}
                 </h2>
                 <div className={styles.cards}>
                   <div className={styles.card}>

@@ -11,6 +11,7 @@ import { PendingWithdrawalsBadge } from "./PendingWithdrawalsBadge";
 import { StaffGuard } from "./StaffGuard";
 import { GlobalSearch } from "./GlobalSearch";
 import { YesNoDialog } from "./YesNoDialog";
+import { clearBusinessName, useBusinessName } from "./useBusinessName";
 
 const supabase = createClient();
 
@@ -192,6 +193,8 @@ export function StaffHeader({ current, roles }: { current: StaffSection; roles: 
   const perms = useSyncExternalStore(subscribePerms, getPerms, () => null);
   const router = useRouter();
   const [askHome, setAskHome] = useState(false);
+  // The business they work for (e.g. PKC NetLink); PKC BIZOFT is the platform.
+  const business = useBusinessName();
   const closeAskHome = useCallback(() => setAskHome(false), []);
 
   const isAdmin = roles.includes("admin");
@@ -243,10 +246,17 @@ export function StaffHeader({ current, roles }: { current: StaffSection; roles: 
         }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/pkc-logo.webp" alt="PKC BIZOFT logo" width={34} height={34} />
-        <span>
-          PKC <strong>BIZOFT</strong>
-        </span>
+        <img src="/pkc-logo.webp" alt={`${business || "PKC BIZOFT"} logo`} width={34} height={34} />
+        {business ? (
+          <span className={styles.brandTenant}>
+            <strong>{business}</strong>
+            <small>by PKC BIZOFT</small>
+          </span>
+        ) : (
+          <span>
+            PKC <strong>BIZOFT</strong>
+          </span>
+        )}
         <span className={styles.homeTag} aria-hidden="true">
           ⏻ Log out
         </span>
@@ -302,6 +312,7 @@ export function StaffHeader({ current, roles }: { current: StaffSection; roles: 
         title="Log out?"
         message="You will be signed out and taken to the home page. You will need to sign in again to come back."
         onYes={async () => {
+          clearBusinessName();
           await supabase.auth.signOut();
           router.push("/");
         }}

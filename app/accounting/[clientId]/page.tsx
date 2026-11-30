@@ -10,6 +10,7 @@ import { BILL_TYPES_BY_HAND, RECONNECTION_FEE, billingDayFor, billingDayText, ne
 import { StaffHeader } from "../../components/StaffHeader";
 import { StaffMotion } from "../../components/StaffMotion";
 import { PkcLoader } from "../../components/PkcLoader";
+import { useBusinessName } from "@/app/components/useBusinessName";
 
 type Client = {
   id: string;
@@ -204,6 +205,8 @@ function Detail({
 }
 
 export default function AccountingCustomerPage() {
+  // The business this page is for (e.g. PKC NetLink), not the platform name.
+  const businessName = useBusinessName() || "PKC BIZOFT";
   usePlanCatalog();
   const params = useParams();
   const router = useRouter();
@@ -760,7 +763,7 @@ export default function AccountingCustomerPage() {
 
       <div className="shell">
         <div className="crumb">
-          <i /> PKC BIZOFT / ACCOUNTING / CUSTOMER
+          <i /> {businessName.toUpperCase()} / ACCOUNTING / CUSTOMER
         </div>
 
         <section className="customer-head">

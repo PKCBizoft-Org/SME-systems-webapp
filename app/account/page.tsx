@@ -6,10 +6,13 @@ import { createClient } from '@/lib/supabaseClient'
 import { passwordWarning } from '@/lib/passwordStrength'
 import { StaffHeader } from '../components/StaffHeader'
 import { PkcLoader } from '../components/PkcLoader'
+import { useBusinessName } from "@/app/components/useBusinessName";
 
 // Staff account page: change the password to one that is more comfortable, or
 // simply keep the current one. (Customers and technicians do the same in the app.)
 export default function AccountPage() {
+  // The business this page is for (e.g. PKC NetLink), not the platform name.
+  const businessName = useBusinessName() || "PKC BIZOFT";
   const router = useRouter()
   const supabase = createClient()
 
@@ -88,7 +91,7 @@ export default function AccountPage() {
       <StaffHeader current="account" roles={roles} />
 
       <section className="content">
-        <div className="eyebrow">PKC BIZOFT / MY ACCOUNT</div>
+        <div className="eyebrow">{businessName.toUpperCase()} / MY ACCOUNT</div>
         <h1>My account</h1>
         <p className="subtitle">
           {email}

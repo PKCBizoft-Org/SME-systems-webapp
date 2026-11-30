@@ -12,6 +12,7 @@ import { createClient } from "../../lib/supabaseClient";
 import { formatDate, formatPeso } from "@/lib/format";
 import { planLabel, usePlanCatalog } from "@/lib/plans";
 import { billingDayText } from "@/lib/billingSchedule";
+import { useBusinessName } from "@/app/components/useBusinessName";
 
 
 type Client = {
@@ -144,6 +145,8 @@ function Detail({ label, value }: { label: string; value: string | number | null
 }
 
 export default function AccountingPage() {
+  // The business this page is for (e.g. PKC NetLink), not the platform name.
+  const businessName = useBusinessName() || "PKC BIZOFT";
   usePlanCatalog();
   const router = useRouter();
   const [checkingAccess, setCheckingAccess] = useState(true);
@@ -527,7 +530,7 @@ export default function AccountingPage() {
       <div className="shell">
         <section className="hero">
           <div>
-            <div className="crumb"><i /> PKC BIZOFT / ACCOUNTING</div>
+            <div className="crumb"><i /> {businessName.toUpperCase()} / ACCOUNTING</div>
             <h1>Accounting</h1>
             <p>Verify payments and follow up on late accounts.</p>
           </div>

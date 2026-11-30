@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabaseClient'
 import { formatDate } from '@/lib/format'
 import { planLabel, usePlanCatalog } from '@/lib/plans'
+import { useBusinessName } from "@/app/components/useBusinessName";
 
 
 type Client = {
@@ -130,6 +131,8 @@ function CountUp({ value }: { value: number }) {
 }
 
 export default function ClientsPage() {
+  // The business this page is for (e.g. PKC NetLink), not the platform name.
+  const businessName = useBusinessName() || "PKC BIZOFT";
   usePlanCatalog();
   const router = useRouter()
 
@@ -620,7 +623,7 @@ export default function ClientsPage() {
           <div>
             <div className="eyebrow">
               <span className="liveDot" />
-              PKC BIZOFT / OPERATIONS
+              {businessName.toUpperCase()} / OPERATIONS
             </div>
 
             <h1>Client Directory</h1>
@@ -1175,7 +1178,7 @@ export default function ClientsPage() {
           </div>
 
           <div>
-            PKC BIZOFT Client Operations
+            {businessName} Client Operations
           </div>
         </footer>
       </section>

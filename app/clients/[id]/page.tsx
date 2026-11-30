@@ -20,6 +20,7 @@ import { formatDate, formatPeso } from "@/lib/format";
 import { planLabel, usePlanCatalog } from "@/lib/plans";
 import { openJobReport, type ReportCostLine } from "@/lib/jobReport";
 import { signatureImage } from "@/lib/signatureImage";
+import { useBusinessName } from "@/app/components/useBusinessName";
 
 // Leaflet is loaded from a CDN at runtime and ships no bundled types.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -177,6 +178,8 @@ const SECTION_TAB: Record<string, ClientTab> = {
 };
 
 export default function ClientDetailPage() {
+  // The business this page is for (e.g. PKC NetLink), not the platform name.
+  const businessName = useBusinessName() || "PKC BIZOFT";
   usePlanCatalog();
   const router = useRouter();
   const params = useParams();
@@ -2071,7 +2074,7 @@ export default function ClientDetailPage() {
         )}
 
         <footer className="footer">
-          <span>PKC BIZOFT / CUSTOMER OPERATIONS</span>
+          <span>{businessName.toUpperCase()} / CUSTOMER OPERATIONS</span>
           <span>PRIVATE SERVICE RECORD</span>
         </footer>
       </div>
