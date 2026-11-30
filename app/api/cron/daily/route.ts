@@ -153,12 +153,12 @@ export async function GET(request: NextRequest) {
     .lt('created_at', twoDaysAgo)
   if (stuck) problems.push(`${stuck} customer payment(s) have waited over 2 days in Payment verification.`)
 
-  // Collectors hand in the cash the same day; anything older is still in someone's pocket.
+  // Collectors remit the cash the same day (My cash > Remit); anything older is still in someone's pocket.
   const { data: notHandedIn } = await admin.rpc('collector_cash_not_handed_in')
   for (const row of (notHandedIn || []) as { collector: string; payments: number; amount: number; oldest: string }[]) {
     problems.push(
       `${row.collector} still has PHP ${Number(row.amount).toLocaleString('en-PH', { minimumFractionDigits: 2 })} cash ` +
-        `(${row.payments} payment${row.payments === 1 ? '' : 's'}, since ${row.oldest}) not handed in. Count it and check them in Payment verification.`,
+        `(${row.payments} payment${row.payments === 1 ? '' : 's'}, since ${row.oldest}) not remitted yet. Ask them to remit it in the app, then receive it in Accounting > Remittances.`,
     )
   }
 

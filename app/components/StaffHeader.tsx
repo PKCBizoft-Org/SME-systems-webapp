@@ -94,6 +94,7 @@ const GROUPS: { key: GroupKey; label: string; roles: string[]; badge?: Item["bad
     items: [
       { label: "Overview", href: "/accounting" },
       { label: "Verify payments", href: "/accounting/verification", badge: "payments" },
+      { label: "Remittances (collector cash)", href: "/accounting/remittances" },
       { label: "Collections", href: "/accounting/collections" },
       { label: "Money (cash, expenses, profit)", href: "/accounting/money" },
       { label: "Referral payouts", href: "/accounting/referrals", badge: "withdrawals" },
