@@ -191,12 +191,18 @@ export default function JobReportsPage() {
                           p.url ? (
                             <button
                               key={p.id}
-                              onClick={() => setZoom({ url: p.url!, title: `${names.get(job.client_id) || "Customer"} — ${label}` })}
-                              style={{ padding: 0, border: "1px solid rgba(120,220,235,.18)", borderRadius: 8, overflow: "hidden", background: "#071116", cursor: "zoom-in", width: 120, height: 90 }}
+                              onClick={() => setZoom({ url: p.url!, title: `${names.get(job.client_id) || "Customer"} — ${label}${p.storage_path.includes("-gallery-") ? " (from gallery)" : ""}` })}
+                              style={{ position: "relative", padding: 0, border: "1px solid rgba(120,220,235,.18)", borderRadius: 8, overflow: "hidden", background: "#071116", cursor: "zoom-in", width: 120, height: 90 }}
                               aria-label={`Open ${label}`}
                             >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img src={p.url} alt={label} style={{ width: "100%", height: "100%", objectFit: kind === "signature" ? "contain" : "cover" }} />
+                              {/* Picked from the phone's gallery, not taken on the spot: it may be an older photo. */}
+                              {p.storage_path.includes("-gallery-") && (
+                                <span style={{ position: "absolute", left: 4, bottom: 4, padding: "1px 6px", borderRadius: 6, background: "rgba(240,180,40,.92)", color: "#1a1200", fontSize: 10, fontWeight: 700 }}>
+                                  from gallery
+                                </span>
+                              )}
                             </button>
                           ) : (
                             <span key={p.id} className={styles.muted} style={{ fontSize: 12 }}>
