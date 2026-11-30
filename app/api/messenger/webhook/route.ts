@@ -1,0 +1,115 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { adminClient } from '@/lib/serverSecurity'
+import { messengerConfigured, profileFirstName, sendText, sendTyping, validSignature } from '@/lib/messenger/graph'
+import { getThread, handleMessage, isPaused, PAUSE_HOURS } from '@/lib/messenger/handle'
+import { say, detectLang } from '@/lib/messenger/brain'
+
+// Facebook Page / Messenger webhook. No AI: the bot answers from fixed, human-written
+// replies (lib/messenger/brain.ts) and the customer's real account data.
+// Env: MESSENGER_TENANT_ID (which business this Page belongs to) + the ones in graph.ts.
+
+type MessagingEvent = {
+  sender?: { id?: string }
+  recipient?: { id?: string }
+  message?: { mid?: string; text?: string; is_echo?: boolean; app_id?: number | string; attachments?: unknown[] }
+  postback?: { title?: string; payload?: string }
+}
+
+// Meta's one-time check when the webhook URL is saved in the app dashboard.
+export async function GET(request: NextRequest) {
+  const p = request.nextUrl.searchParams
+  const token = process.env.MESSENGER_VERIFY_TOKEN
+  if (token && p.get('hub.mode') === 'subscribe' && p.get('hub.verify_token') === token) {
+    return new NextResponse(p.get('hub.challenge') || '', { status: 200, headers: { 'Content-Type': 'text/plain' } })
+  }
+  return NextResponse.json({ error: 'Not allowed.' }, { status: 403 })
+}
+
+export async function POST(request: NextRequest) {
+  const raw = await request.text()
+  if (!messengerConfigured()) return NextResponse.json({ ok: true, skipped: 'messenger not configured' })
+  if (!validSignature(raw, request.headers.get('x-hub-signature-256'))) {
+    return NextResponse.json({ error: 'Bad signature.' }, { status: 401 })
+  }
+  const admin = adminClient()
+  const tenantId = process.env.MESSENGER_TENANT_ID
+  if (!admin || !tenantId) return NextResponse.json({ error: 'Server configuration is missing.' }, { status: 500 })
+
+  let body: { object?: string; entry?: { messaging?: MessagingEvent[] }[] }
+  try {
+    body = JSON.parse(raw)
+  } catch {
+    return NextResponse.json({ error: 'Bad JSON.' }, { status: 400 })
+  }
+  if (body.object !== 'page') return NextResponse.json({ ok: true })
+
+  for (const entry of body.entry || []) {
+    for (const ev of entry.messaging || []) {
+      try {
+        await handleEvent(admin, tenantId, ev)
+      } catch (err) {
+        console.error('Messenger event failed:', err instanceof Error ? err.message : err)
+      }
+    }
+  }
+  // Always 200 so Meta doesn't resend; failures are logged above.
+  return NextResponse.json({ ok: true })
+}
+
+async function handleEvent(admin: NonNullable<ReturnType<typeof adminClient>>, tenantId: string, ev: MessagingEvent) {
+  const msg = ev.message
+
+  // A message sent BY the Page. Our own replies echo back with our app id; anything
+  // else is a staff member answering in the Page inbox, so the bot steps back.
+  if (msg?.is_echo) {
+    const ours = process.env.META_APP_ID && String(msg.app_id || '') === process.env.META_APP_ID
+    const customer = ev.recipient?.id
+    if (ours || !customer) return
+    const thread = await getThread(admin, tenantId, customer)
+    await admin.from('messenger_threads').update({
+      bot_paused_until: new Date(Date.now() + PAUSE_HOURS * 3600_000).toISOString(),
+      needs_staff: false,
+    }).eq('psid', thread.psid)
+    await admin.from('messenger_messages').insert({ psid: customer, direction: 'staff', body: (msg.text || '').slice(0, 2000), mid: msg.mid || null })
+    return
+  }
+
+  const psid = ev.sender?.id
+  if (!psid) return
+  const text = (msg?.text || ev.postback?.title || '').trim()
+
+  // Log first; the unique mid stops Meta's retries from answering twice.
+  const thread = await getThread(admin, tenantId, psid)
+  const { error: dup } = await admin.from('messenger_messages').insert({
+    psid, direction: 'in', body: (text || (msg?.attachments ? '[attachment]' : '')).slice(0, 2000), mid: msg?.mid || null,
+  })
+  if (dup && /duplicate|unique/i.test(dup.message)) return
+  await admin.from('messenger_threads').update({ last_customer_at: new Date().toISOString() }).eq('psid', psid)
+
+  if (isPaused(thread)) return // staff are handling this chat
+
+  let reply: string | null
+  let intent: string
+  if (!text) {
+    // photo/sticker/voice: let staff look at it
+    await admin.from('messenger_threads').update({ needs_staff: true }).eq('psid', psid)
+    reply = say('human', 'ceb', {})
+    intent = 'attachment'
+  } else {
+    await sendTyping(psid)
+    try {
+      const fbName = thread.client_id ? null : await profileFirstName(psid)
+      ;({ reply, intent } = await handleMessage(admin, thread, text, fbName))
+    } catch (err) {
+      console.error('Messenger bot error:', err instanceof Error ? err.message : err)
+      await admin.from('messenger_threads').update({ needs_staff: true }).eq('psid', psid)
+      reply = say('error', detectLang(text))
+      intent = 'error'
+    }
+  }
+  if (!reply) return
+  // A short pause feels more like a person typing.
+  await new Promise((r) => setTimeout(r, Math.min(600 + reply.length * 8, 2000)))
+  await sendText(psid, reply)
+  await admin.from('messenger_messages').insert({ psid, direction: 'out', body: reply, intent })
+}

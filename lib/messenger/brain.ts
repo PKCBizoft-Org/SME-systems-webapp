@@ -1,0 +1,262 @@
+// Messenger bot "brain": no AI, no paid API. Typo- and Bisaya-tolerant intent
+// matching (same idea as the mobile HelpBot) plus several hand-written ways to
+// say each answer in Bisaya or English, so replies sound like a person and don't
+// repeat word for word. Pure functions only (no Supabase / fetch), unit-tested
+// with `node --test lib/messenger/brain.test.ts`.
+
+export type Lang = 'ceb' | 'en'
+export type Intent =
+  | 'greet' | 'thanks' | 'bill' | 'plans' | 'pay' | 'verify'
+  | 'repair' | 'human' | 'link' | 'unlink' | 'fallback'
+
+export function normalize(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+// ---- language -------------------------------------------------------------
+const CEB_WORDS = new Set([
+  'ko', 'nako', 'ako', 'akong', 'imong', 'nimo', 'wala', 'walay', 'way', 'unsa', 'unsay', 'unsaon', 'giunsa',
+  'pila', 'tagpila', 'bayad', 'bayronon', 'salamat', 'palihug', 'kay', 'ug', 'nga', 'man', 'karon', 'gahapon',
+  'hinay', 'putol', 'guba', 'naguba', 'maayo', 'ayo', 'tabang', 'diay', 'gyud', 'jud', 'pud', 'lang', 'ra',
+  'kanus-a', 'kanusa', 'asa', 'dili', 'naa', 'wa', 'mo', 'nasad', 'sad', 'unta', 'gani', 'intawon', 'nganong',
+  'maam', 'sir', 'po', 'migo', 'day', 'dong', 'inday', 'mangutana', 'ngano', 'ani', 'ana', 'kini', 'kana',
+])
+
+export function detectLang(text: string): Lang {
+  const toks = normalize(text).split(' ')
+  let hits = 0
+  for (const t of toks) if (CEB_WORDS.has(t)) hits++
+  return hits >= 1 && (hits >= 2 || toks.length <= 3) ? 'ceb' : 'en'
+}
+
+// ---- intents ----------------------------------------------------------------
+const SYNONYMS: Record<string, string> = {
+  wala: 'no', walay: 'no', wla: 'no', way: 'no', wa: 'no', dili: 'no',
+  hinay: 'slow', mahinay: 'slow', bagal: 'slow', kahinay: 'slow',
+  bayad: 'pay', magbayad: 'pay', mobayad: 'pay', bayaran: 'pay', nagbayad: 'paid', bayronon: 'bill', utang: 'bill',
+  pila: 'howmuch', tagpila: 'howmuch', magkano: 'howmuch', presyo: 'price',
+  konek: 'connection', koneksyon: 'connection', signal: 'internet', net: 'internet', wifi: 'wifi',
+  guba: 'broken', naguba: 'broken', sira: 'broken', putol: 'intermittent', naputol: 'intermittent',
+  tabang: 'help', tawo: 'human', tao: 'human', staff: 'human',
+  salamat: 'thanks', thank: 'thanks', ty: 'thanks', tnx: 'thanks', thx: 'thanks',
+}
+
+type Topic = { id: Intent; keywords: string[] }
+const TOPICS: Topic[] = [
+  { id: 'unlink', keywords: ['unlink', 'unlink account', 'dili ko', 'not my account', 'wrong account'] },
+  { id: 'link', keywords: ['link', 'link account', 'connect account', 'register', 'my account'] },
+  { id: 'repair', keywords: ['no internet', 'no connection', 'slow', 'intermittent', 'broken', 'repair', 'not working', 'down', 'offline', 'red light', 'los', 'wifi', 'modem', 'router', 'technician', 'internet', 'connection', 'signal', 'loading', 'lag'] },
+  { id: 'verify', keywords: ['verify', 'verified', 'approved', 'pending', 'paid', 'paid already', 'received', 'confirm', 'nadawat'] },
+  { id: 'pay', keywords: ['pay', 'gcash', 'how to pay', 'payment', 'qr', 'cash', 'collector', 'instapay', 'maya'] },
+  { id: 'bill', keywords: ['bill', 'balance', 'due', 'howmuch', 'overdue', 'disconnect', 'disconnection', 'statement', 'amount'] },
+  { id: 'plans', keywords: ['plan', 'plans', 'price', 'speed', 'mbps', 'package', 'upgrade', 'downgrade', 'promo', 'install', 'installation', 'apply', 'new connection'] },
+  { id: 'human', keywords: ['human', 'person', 'agent', 'talk', 'call', 'help', 'hotline', 'contact'] },
+  { id: 'thanks', keywords: ['thanks', 'thank you', 'okay thanks', 'sige salamat'] },
+  { id: 'greet', keywords: ['hi', 'hello', 'hey', 'good morning', 'good afternoon', 'good evening', 'maayong buntag', 'maayong hapon', 'maayong gabii', 'maayong adlaw', 'musta', 'kumusta'] },
+]
+
+function lev(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)])
+  for (let j = 0; j <= b.length; j++) d[0][j] = j
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+  return d[a.length][b.length]
+}
+
+export function classify(input: string): Intent {
+  const text = normalize(input)
+  if (!text) return 'fallback'
+  const toks: string[] = []
+  for (const t of text.split(' ')) {
+    toks.push(t)
+    if (SYNONYMS[t]) toks.push(SYNONYMS[t])
+  }
+  let best: { id: Intent; score: number } | null = null
+  for (const topic of TOPICS) {
+    let score = 0
+    for (const raw of topic.keywords) {
+      const k = normalize(raw)
+      if (k.includes(' ')) { if (text.includes(k)) score += 3; continue }
+      for (const tok of toks) {
+        if (tok === k) { score += 1; break }
+        if (k.length >= 5 && tok.length >= 5 && lev(tok, k) <= 1) { score += 1; break }
+      }
+    }
+    // greetings/thanks only win when nothing more specific was asked
+    if ((topic.id === 'greet' || topic.id === 'thanks') && score > 0) score = 0.5
+    if (score > 0 && (!best || score > best.score)) best = { id: topic.id, score }
+  }
+  return best ? best.id : 'fallback'
+}
+
+// Repair issue type, using the same labels as the mobile app's Report form.
+export function issueType(input: string): string {
+  const t = normalize(input)
+  if (/\b(slow|hinay|mahinay|bagal|lag|loading)\b/.test(t)) return 'Slow Internet'
+  if (/\b(putol|naputol|intermittent|nawala-wala|on off|mawala)\b/.test(t)) return 'Intermittent Connection'
+  if (/\b(wifi|wi-fi|password|ssid)\b/.test(t)) return 'Wi-Fi Problem'
+  if (/\b(modem|router|onu|red light|pula|los|blinking)\b/.test(t)) return 'Router / ONU Problem'
+  return 'No Internet Connection'
+}
+
+// 09171234567, 9171234567, +639171234567 or 639171234567 anywhere in the text.
+export function extractMobile(input: string): string | null {
+  const m = input.replace(/[\s-]/g, '').match(/(\+?63|0)?9\d{9}/)
+  if (!m) return null
+  return '63' + m[0].slice(-10)
+}
+
+export function extractCode(input: string): string | null {
+  const m = input.trim().match(/^\D*(\d{6})\D*$/)
+  return m ? m[1] : null
+}
+
+// ---- replies ----------------------------------------------------------------
+export type Vars = {
+  name?: string | null
+  biz?: string
+  amount?: string
+  due?: string | null
+  last4?: string
+  issue?: string
+  plan?: string | null
+  hotline?: string | null
+}
+
+type Lines = Record<Lang, string[]>
+const R: Record<string, Lines> = {
+  greet: {
+    ceb: ['Hi {name}! 👋 Unsa may ikatabang nako karon?', 'Maayong adlaw {name}! 😊 Unsay atong maatiman para nimo?', 'Hello {name}! Naa ko diri — unsa man imong pangutana?'],
+    en: ['Hi {name}! 👋 How can I help you today?', 'Hello {name}! 😊 What can I do for you?', 'Hi {name}! I’m here — what do you need help with?'],
+  },
+  thanks: {
+    ceb: ['Walay sapayan, {name}! 😊 Message lang kung naa pay lain.', 'Salamat pud! Ingat kanunay. 🙏', 'Way problema! Naa ra ko diri kung kinahanglan nimo ko.'],
+    en: ['You’re welcome, {name}! 😊 Just message us if you need anything else.', 'Anytime! Take care. 🙏', 'No problem at all — I’m here if you need me.'],
+  },
+  needLink: {
+    ceb: ['Para makita nako imong account, i-link sa nato. 😊 Unsa imong mobile number nga naka-register sa {biz}? (pananglitan: 09171234567)', 'Sige! Una sa tanan, unsa imong mobile number nga gigamit nimo sa {biz}? Mag-send ko og code para ma-link imong account.'],
+    en: ['To see your account, let’s link it first. 😊 What mobile number is registered with {biz}? (e.g. 09171234567)', 'Sure! First, what’s the mobile number on your {biz} account? I’ll text you a code to link it.'],
+  },
+  codeSent: {
+    ceb: ['Salamat! Nag-send ko og 6-digit code sa number nga nag-end og {last4}. I-type lang dinhi ang code. 📲', 'Sige, gipadala na nako ang code sa imong number (…{last4}). I-reply lang dinhi ang 6 ka numero.'],
+    en: ['Thanks! I sent a 6-digit code to the number ending in {last4}. Just type the code here. 📲', 'Done — the code is on its way to your number (…{last4}). Reply here with the 6 digits.'],
+  },
+  codeWrong: {
+    ceb: ['Murag sayop ang code. 🤔 Palihug i-check ug sulayi usab.', 'Dili mo-match ang code. Tan-awa usab ang text ug i-type ang 6 ka numero.'],
+    en: ['That code doesn’t look right. 🤔 Please check and try again.', 'The code didn’t match. Please check the text and type the 6 digits again.'],
+  },
+  codeExpired: {
+    ceb: ['Na-expire na ang code. I-type usab imong mobile number para makapadala ko og bag-o.'],
+    en: ['That code has expired. Type your mobile number again and I’ll send a new one.'],
+  },
+  tooManyCodes: {
+    ceb: ['Daghan na kaayo ta og code karong adlawa. 😅 Sulayi ugma, o i-pass nako ni sa among staff para matabangan ka.'],
+    en: ['We’ve sent too many codes today. 😅 Please try again tomorrow, or I can pass this to our staff.'],
+  },
+  mobileNotFound: {
+    ceb: ['Wala koy nakita nga account nga naay ana nga number. 🤔 Palihug i-check, o hulat gamay — i-pass nako ni sa among staff.', 'Hmm, wala ko kakita og account sa ana nga number. Basin lain nga number ang naka-register? Pwede pud nimo hulaton among staff.'],
+    en: ['I couldn’t find an account with that number. 🤔 Please double-check it, or wait a moment and our staff will help.', 'Hmm, no account uses that number. Maybe a different number is registered? Our staff can also help you here.'],
+  },
+  linked: {
+    ceb: ['Na-link na imong account, {name}! ✅ Pwede na ka mangutana bahin sa imong bill, bayad, o kung naay problema sa internet.', 'Ayos! ✅ Na-link na, {name}. Unsa man atong tan-awon — bill, bayad, o internet?'],
+    en: ['Your account is linked, {name}! ✅ You can now ask about your bill, payments, or any internet problem.', 'All set! ✅ Linked, {name}. What would you like to check — your bill, a payment, or your internet?'],
+  },
+  unlinked: {
+    ceb: ['Sige, gi-unlink na nako ang account niining Messenger. Kung gusto nimo i-link usab, i-type lang ang imong mobile number.'],
+    en: ['Okay, I’ve unlinked the account from this Messenger. To link again, just type your mobile number.'],
+  },
+  bill: {
+    ceb: ['Ang imong balance karon kay {amount}{due}. 😊 Pwede ka mobayad sa GCash diha sa PKC app o cash sa among collector.', 'Sa pagkakaron, {amount} ang imong balance{due}. Kung naa kay pangutana bahin ani, istoryahon lang ko.'],
+    en: ['Your current balance is {amount}{due}. 😊 You can pay with GCash in the PKC app or in cash to our collector.', 'Right now your balance is {amount}{due}. Let me know if you have any questions about it.'],
+  },
+  billDue: { ceb: [', due sa {due}'], en: [', due on {due}'] },
+  billDisconnect: {
+    ceb: [' ⚠️ Naka-flag na imong linya para sa disconnection, palihug bayri dayon para dili maputlan.'],
+    en: [' ⚠️ Your line is flagged for disconnection, so please settle it soon to avoid an interruption.'],
+  },
+  billNone: {
+    ceb: ['Wala kay balance karon, {name}! ✅ Salamat sa pagbayad sa saktong oras. 🙏', 'Clear ka, {name}! ✅ Wala kay bayronon karon.'],
+    en: ['You have no balance right now, {name}! ✅ Thanks for paying on time. 🙏', 'You’re all clear, {name}! ✅ Nothing to pay right now.'],
+  },
+  plans: {
+    ceb: ['{planLine}Ang mga plan ug presyo makita sa PKC app (Plan & Bills) o sa among website. Kung gusto ka mo-upgrade o mo-apply og bag-ong connection, istoryahon lang ko o among staff. 😊'],
+    en: ['{planLine}You can see all plans and prices in the PKC app (Plan & Bills) or on our website. If you want to upgrade or apply for a new connection, just let me or our staff know. 😊'],
+  },
+  planLine: { ceb: ['Naka-{plan} plan ka karon. '], en: ['You’re currently on the {plan} plan. '] },
+  pay: {
+    ceb: ['Duha ka paagi sa pagbayad: 1️⃣ GCash diha sa PKC app — ablihi ang Payment, i-scan ang QR, dayon i-upload ang resibo ug reference number. 2️⃣ Cash sa among collector (hatagan ka og resibo). 😊'],
+    en: ['There are two ways to pay: 1️⃣ GCash in the PKC app — open Payment, scan the QR, then upload the receipt and reference number. 2️⃣ Cash to our collector (you’ll get a receipt). 😊'],
+  },
+  verify: {
+    ceb: ['Ang mga bayad kay gi-check sa among Accounting. Kung naka-submit na ka, hulat lang gamay — makadawat ka og text kung na-approve na. 🙏', 'Gi-verify pa sa Accounting ang mga bayad. Mag-text mi dayon kung na-approve na. Salamat sa pasensya! 🙏'],
+    en: ['Payments are checked by our Accounting team. If you’ve submitted yours, please give it a little time — you’ll get a text once it’s approved. 🙏', 'Accounting verifies each payment by hand. We’ll text you as soon as yours is approved. Thanks for your patience! 🙏'],
+  },
+  repairNeedLink: {
+    ceb: ['Pasensya kaayo sa kasamok! 😔 Para makapadala ko og technician, i-link sa nato imong account. Unsa imong mobile number nga naka-register sa {biz}?'],
+    en: ['So sorry about the trouble! 😔 To send a technician, let’s link your account first. What mobile number is registered with {biz}?'],
+  },
+  repairCreated: {
+    ceb: ['Pasensya kaayo sa kasamok, {name}! 😔 Nag-create na ko og repair request ({issue}) ug nakita na ni sa among mga technician. Samtang naghulat, sulayi usa i-restart ang modem (i-off 1 minuto, dayon i-on). Mag-update mi nimo dinhi o pinaagi sa text. 🙏', 'Sorry kaayo ana, {name}. 😔 Na-report na nako ({issue}) — usa sa among technician ang mo-asikaso. Tip: i-unplug sa ang modem og 1 minuto, basin mo-ayo dayon. Mag-text mi kung padulong na ang technician. 🙏'],
+    en: ['So sorry about this, {name}! 😔 I’ve created a repair request ({issue}) and our technicians can see it now. While you wait, try restarting your modem (off for 1 minute, then on). We’ll update you here or by text. 🙏', 'Really sorry about that, {name}. 😔 It’s reported ({issue}) and a technician will handle it. Tip: unplug the modem for a minute — sometimes that fixes it right away. We’ll text you when the technician is on the way. 🙏'],
+  },
+  repairDuplicate: {
+    ceb: ['Naa na kay open nga report bahin ani, {name}, ug gi-asikaso na sa among technician. 🙏 Mag-update mi nimo dayon. Kung mas ni-grabe, ingna lang ko.'],
+    en: ['You already have an open report for this, {name}, and our technician is on it. 🙏 We’ll update you soon. If it gets worse, just tell me.'],
+  },
+  human: {
+    ceb: ['Sige! I-pass nako ni sa among staff — mo-reply sila diri dayon pag-abot nila. 🙏{hotlineLine}', 'Okay, ipahibalo nako among staff. Hulat lang gamay, mo-reply sila diri. 🙏{hotlineLine}'],
+    en: ['Sure! I’m passing this to our staff — they’ll reply here as soon as they can. 🙏{hotlineLine}', 'Okay, I’ve let our staff know. Please wait a moment, they’ll reply here. 🙏{hotlineLine}'],
+  },
+  hotlineLine: { ceb: [' Kung dinalian, tawag sa {hotline}.'], en: [' If it’s urgent, call {hotline}.'] },
+  fallback: {
+    ceb: ['Pasensya, wala kaayo ko kasabot. 😅 Makatabang ko sa: bill ug balance, unsaon pagbayad, status sa bayad, o problema sa internet. Kung lain, i-pass nako sa among staff.', 'Hmm, dili ko sigurado ana. 🤔 Pwede ko mutabang sa bill, bayad, o internet nga problema — o hulata among staff, mo-reply sila diri.'],
+    en: ['Sorry, I didn’t quite get that. 😅 I can help with your bill and balance, how to pay, payment status, or internet problems. For anything else, I’ll pass you to our staff.', 'Hmm, I’m not sure about that one. 🤔 I can help with bills, payments, or internet problems — or our staff will reply here.'],
+  },
+  error: {
+    ceb: ['Pasensya, naa koy problema karon. 😅 I-pass nako ni sa among staff.'],
+    en: ['Sorry, something went wrong on my side. 😅 I’m passing this to our staff.'],
+  },
+}
+
+function fill(s: string, v: Vars): string {
+  return s.replace(/\{(\w+)\}/g, (_, k: string) => {
+    const val = (v as Record<string, unknown>)[k]
+    return val == null ? '' : String(val)
+  })
+}
+
+// One reply for `key`, picked at random from its variants. `rnd` is injectable
+// so tests are deterministic.
+export function say(key: keyof typeof R | string, lang: Lang, v: Vars = {}, rnd: () => number = Math.random): string {
+  const set = R[key]
+  if (!set) throw new Error(`No reply text for ${key}`)
+  const opts = set[lang]
+  const vars: Vars & Record<string, unknown> = { ...v, name: v.name ? firstName(v.name) : '' }
+  if (key === 'plans') vars.planLine = v.plan ? fill(R.planLine[lang][0], v) : ''
+  if (key === 'human') vars.hotlineLine = v.hotline ? fill(R.hotlineLine[lang][0], v) : ''
+  if (key === 'bill') {
+    vars.due = v.due ? fill(R.billDue[lang][0], v) : ''
+  }
+  const text = fill(opts[Math.floor(rnd() * opts.length) % opts.length], vars as Vars)
+  // tidy up after an empty {name}: "Hi !" -> "Hi!", "kasamok, !" -> "kasamok!", "ani, , ug" -> "ani, ug"
+  return text
+    .replace(/,\s*,/g, ',')
+    .replace(/,\s*([!.?])/g, '$1')
+    .replace(/\s+([,.!?])/g, '$1')
+    .replace(/ {2,}/g, ' ')
+    .trim()
+}
+
+export function disconnectNote(lang: Lang): string {
+  return R.billDisconnect[lang][0]
+}
+
+export function firstName(full: string): string {
+  const f = full.trim().split(/\s+/)[0] || full
+  return f.charAt(0).toUpperCase() + f.slice(1).toLowerCase()
+}
+
+export function peso(n: number): string {
+  return '₱' + Math.round(n).toLocaleString('en-PH')
+}

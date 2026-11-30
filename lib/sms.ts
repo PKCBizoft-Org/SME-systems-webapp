@@ -118,7 +118,7 @@ export function billingSmsText(
     case 'due_soon':
       return `${biz}: ${hi}reminder: ${bill} for ${php(d.amount)} is due on ${shortDate(d.due)}. Pay in the app under Plan & Bills.`
     case 'submitted':
-      return `${biz}: ${hi}we got your payment of ${php(d.amount)}${d.billRef ? ` for ${bill}` : ''}. Accounting will check it and text you once it is approved.`
+      return `${biz}: ${hi}your payment of ${php(d.amount)}${d.billRef ? ` for ${bill}` : ''} is under review. We will text you once Accounting approves it.`
     case 'rejected':
       return `${biz}: ${hi}your payment of ${php(d.amount)} was not approved${d.reason ? ` (${d.reason})` : ''}. Please check it in the app and send it again.`
     case 'grace_last':
@@ -126,7 +126,7 @@ export function billingSmsText(
     case 'disconnect':
       return `${biz}: ${hi}your service is due for disconnection. ${php(d.amount)} for ${bill} is unpaid. Pay in the app under Plan & Bills to restore it.`
     case 'paid':
-      return `${biz}: ${hi}we received your payment of ${php(d.amount)}${d.receipt ? `, receipt ${d.receipt}` : ''}. Thank you!`
+      return `${biz}: ${hi}payment approved! We have received your ${php(d.amount)}${d.receipt ? `, receipt ${d.receipt}` : ''}. Thank you!`
     case 'collected': {
       // The customer is the check on the collector: if they did not pay, they call right away.
       const who = (d.collector || '').trim().split(/\s+/)[0] || 'Our collector'
