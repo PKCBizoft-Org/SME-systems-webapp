@@ -115,6 +115,7 @@ export function extractCode(input: string): string | null {
 // ---- replies ----------------------------------------------------------------
 export type Vars = {
   name?: string | null
+  planList?: string
   biz?: string
   amount?: string
   due?: string | null
@@ -180,8 +181,8 @@ const R: Record<string, Lines> = {
     en: ['You have no balance right now, {name}! ✅ Thanks for paying on time. 🙏', 'You’re all clear, {name}! ✅ Nothing to pay right now.'],
   },
   plans: {
-    ceb: ['{planLine}Ang mga plan ug presyo makita sa PKC app (Plan & Bills) o sa among website. Kung gusto ka mo-upgrade o mo-apply og bag-ong connection, istoryahon lang ko o among staff. 😊'],
-    en: ['{planLine}You can see all plans and prices in the PKC app (Plan & Bills) or on our website. If you want to upgrade or apply for a new connection, just let me or our staff know. 😊'],
+    ceb: ['{planLine}Mao ni among mga plan:{planList}\nKung gusto ka mo-upgrade o mo-apply og bag-ong connection, istoryahon lang ko o among staff. 😊'],
+    en: ['{planLine}Here are our plans:{planList}\nIf you want to upgrade or apply for a new connection, just let me or our staff know. 😊'],
   },
   planLine: { ceb: ['Naka-{plan} plan ka karon. '], en: ['You’re currently on the {plan} plan. '] },
   pay: {

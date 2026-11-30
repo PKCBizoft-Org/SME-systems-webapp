@@ -154,7 +154,20 @@ export async function handleMessage(
     case 'verify':
       return { reply: say(intent, lang, { name }), intent }
     case 'plans':
-      return { reply: say('plans', lang, { plan: client?.plan_name || null }), intent }
+    {
+      // The business's real plans, so prices are never made up.
+      const { data: plans } = await admin
+        .from('internet_plans')
+        .select('speed, price')
+        .eq('tenant_id', thread.tenant_id)
+        .eq('active', true)
+        .order('price')
+      const planList = (plans || []).length
+        ? (plans || []).map((p) => `
+• ${p.speed} — ${peso(Number(p.price))}${lang === 'ceb' ? ' kada bulan' : '/month'}`).join('')
+        : lang === 'ceb' ? ' makita sa PKC app (Plan & Bills).' : ' see the PKC app (Plan & Bills).'
+      return { reply: say('plans', lang, { plan: client?.plan_name || null, planList }), intent }
+    }
     case 'bill':
       return { reply: await billReply(admin, client!, lang), intent }
     case 'repair':
