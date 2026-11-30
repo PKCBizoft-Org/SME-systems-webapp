@@ -17,7 +17,6 @@ const bad = (error: string, status = 400) => NextResponse.json({ error }, { stat
 //   reset       - new temporary password, emailed (also resends a lost invite)
 //   deactivate  - blocks sign-in without deleting the user or their history
 //   reactivate  - lets them sign in again
-//   collect_on / collect_off - a technician or inventory staff can also take cash (same account)
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
@@ -30,7 +29,7 @@ export async function POST(request: NextRequest) {
     if (ctx instanceof NextResponse) return ctx;
     const { admin } = ctx;
 
-    if (!userId || !["reset", "deactivate", "reactivate", "collect_on", "collect_off"].includes(action)) {
+    if (!userId || !["reset", "deactivate", "reactivate"].includes(action)) {
       return bad("Choose a user and a valid action.");
     }
     if (userId === ctx.actorId) {
@@ -48,25 +47,6 @@ export async function POST(request: NextRequest) {
     const { data: target, error: targetError } = await admin.auth.admin.getUserById(userId);
     if (targetError || !target.user?.email) return bad("Unable to find that user's account.", 404);
     const email = target.user.email;
-
-    if (action === "collect_on" || action === "collect_off") {
-      if (!["technician", "inventory"].includes(String(membership.role))) {
-        return bad("Only technicians and inventory staff can be given cash collecting. Collectors already have it.");
-      }
-      const on = action === "collect_on";
-      const { error } = await admin
-        .from("tenant_users")
-        .update({ can_collect: on })
-        .eq("user_id", userId)
-        .eq("tenant_id", tenantId);
-      if (error) return bad(`Unable to update: ${error.message}`, 500);
-      await logUserAudit(ctx, {
-        targetUserId: userId,
-        targetEmail: email,
-        action: on ? "collect_enabled" : "collect_disabled",
-      });
-      return NextResponse.json({ ok: true });
-    }
 
     if (action === "deactivate") {
       if (membership.role === "admin") {

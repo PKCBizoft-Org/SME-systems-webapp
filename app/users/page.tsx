@@ -17,7 +17,6 @@ type UserRow = {
   email: string
   profileRole: string | null
   tenantRole: TenantRole
-  canCollect: boolean
   status: 'active' | 'pending' | 'deactivated' | 'expired'
   invitedByEmail: string | null
   mustChangePassword: boolean
@@ -51,8 +50,6 @@ const AUDIT_LABEL: Record<string, string> = {
   role_changed: 'Changed role',
   password_reissued: 'Re-issued temporary password',
   user_deactivated: 'Deactivated',
-  collect_enabled: 'Allowed cash collecting',
-  collect_disabled: 'Stopped cash collecting',
   user_reactivated: 'Reactivated',
   profile_updated: 'Updated profile',
 }
@@ -153,7 +150,6 @@ export default function UsersPage() {
           email: u.email ?? '',
           profileRole: u.profileRole ?? null,
           tenantRole: (u.tenantRole as TenantRole) || 'customer',
-          canCollect: Boolean((u as Record<string, unknown>).canCollect),
           status: statusOf(u as Record<string, unknown>),
           invitedByEmail: u.invitedByEmail || null,
           mustChangePassword: Boolean((u as Record<string, unknown>).mustChangePassword),
@@ -241,18 +237,14 @@ export default function UsersPage() {
     [],
   )
 
-  async function runAction(user: UserRow, action: 'reset' | 'deactivate' | 'reactivate' | 'collect_on' | 'collect_off') {
+  async function runAction(user: UserRow, action: 'reset' | 'deactivate' | 'reactivate') {
     if (!tenantId) return
     const question =
       action === 'reset'
         ? `Generate a new temporary password for ${user.email} and email it to them?`
         : action === 'deactivate'
           ? `Deactivate ${user.email}? They will not be able to sign in until you reactivate them.`
-          : action === 'collect_on'
-            ? `Let ${user.email} also collect cash in the app? They keep their ${user.tenantRole} work and get the Collect and My cash tabs. Accounting still checks every collection.`
-            : action === 'collect_off'
-              ? `Stop ${user.email} from collecting cash? Collections they already sent stay on record.`
-              : `Reactivate ${user.email}?`
+          : `Reactivate ${user.email}?`
     if (!window.confirm(question)) return
 
     setBusyUserId(user.id)
@@ -286,15 +278,7 @@ export default function UsersPage() {
           setRowNotice('The email could not be sent. Give this temporary password to the user yourself:')
         }
       } else {
-        setRowNotice(
-          action === 'deactivate'
-            ? `${user.email} was deactivated.`
-            : action === 'collect_on'
-              ? `${user.email} can now also collect cash. They see it after reopening the app.`
-              : action === 'collect_off'
-                ? `${user.email} can no longer collect cash.`
-                : `${user.email} was reactivated.`,
-        )
+        setRowNotice(action === 'deactivate' ? `${user.email} was deactivated.` : `${user.email} was reactivated.`)
       }
 
       await loadUsers(tenantId)
@@ -592,7 +576,6 @@ export default function UsersPage() {
                 <span className="cellRole">{u.profileRole || '—'}</span>
                 <span className={`roleTag roleTag-${u.tenantRole}`}>
                   {u.tenantRole}
-                  {u.canCollect && ' + collects cash'}
                 </span>
                 <span className={`statusTag statusTag-${u.status}`}>
                   <i />
@@ -617,17 +600,6 @@ export default function UsersPage() {
                   >
                     {u.mustChangePassword ? 'Resend' : 'Reset'}
                   </button>
-                  {(u.tenantRole === 'technician' || u.tenantRole === 'inventory') && (
-                    <button
-                      type="button"
-                      className="miniButton"
-                      disabled={busyUserId === u.id}
-                      title="Same account can also take cash house to house (Collect tab in the app)"
-                      onClick={() => void runAction(u, u.canCollect ? 'collect_off' : 'collect_on')}
-                    >
-                      {u.canCollect ? 'Stop collecting' : '+ Can collect'}
-                    </button>
-                  )}
                   {u.status === 'deactivated' ? (
                     <button
                       type="button"
