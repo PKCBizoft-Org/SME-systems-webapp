@@ -66,11 +66,22 @@ async function handleEvent(admin: NonNullable<ReturnType<typeof adminClient>>, t
     const customer = ev.recipient?.id
     if (ours || !customer) return
     const thread = await getThread(admin, tenantId, customer)
-    await admin.from('messenger_threads').update({
-      bot_paused_until: new Date(Date.now() + PAUSE_HOURS * 3600_000).toISOString(),
-      needs_staff: false,
-    }).eq('psid', thread.psid)
-    await admin.from('messenger_messages').insert({ psid: customer, direction: 'staff', body: (msg.text || '').slice(0, 2000), mid: msg.mid || null })
+    // Facebook's own automatic replies (welcome message, keyword replies) also echo
+    // here, within seconds of the customer's message. A person typing takes longer,
+    // so only a reply that comes 15+ seconds after the customer's last message
+    // counts as staff taking over.
+    const lastIn = thread.last_customer_at ? new Date(thread.last_customer_at).getTime() : 0
+    const automatic = lastIn > 0 && Date.now() - lastIn < 15_000
+    if (!automatic) {
+      await admin.from('messenger_threads').update({
+        bot_paused_until: new Date(Date.now() + PAUSE_HOURS * 3600_000).toISOString(),
+        needs_staff: false,
+      }).eq('psid', thread.psid)
+    }
+    await admin.from('messenger_messages').insert({
+      psid: customer, direction: 'staff', body: (msg.text || '').slice(0, 2000), mid: msg.mid || null,
+      intent: `${automatic ? 'auto' : 'staff'}${msg.app_id ? `:app ${msg.app_id}` : ''}`,
+    })
     return
   }
 

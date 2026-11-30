@@ -23,6 +23,7 @@ type Thread = {
   codes_sent_count: number
   awaiting: string | null
   bot_paused_until: string | null
+  last_customer_at: string | null
 }
 
 type Client = {
