@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabaseClient'
 import { passwordWarning } from '@/lib/passwordStrength'
 import { StaffHeader } from '../components/StaffHeader'
 import { PkcLoader } from '../components/PkcLoader'
+import { StaffReferralBox } from '../components/StaffReferralBox'
 import { useBusinessName } from "@/app/components/useBusinessName";
 
 // Staff account page: change the password to one that is more comfortable, or
@@ -97,6 +98,8 @@ export default function AccountPage() {
           {email}
           {employeeNumber ? ` · ${employeeNumber}` : ''}
         </p>
+
+        <StaffReferralBox />
 
         <div className="card">
           <h2>Password</h2>
