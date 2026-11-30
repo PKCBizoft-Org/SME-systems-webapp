@@ -8,6 +8,7 @@ export type Lang = 'ceb' | 'en'
 export type Intent =
   | 'greet' | 'thanks' | 'bill' | 'plans' | 'pay' | 'verify'
   | 'repair' | 'human' | 'link' | 'unlink' | 'fallback'
+  | 'coverage' | 'contact' | 'apply' | 'numchange' | 'cancel'
 
 export function normalize(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -43,14 +44,19 @@ const SYNONYMS: Record<string, string> = {
 
 type Topic = { id: Intent; keywords: string[] }
 const TOPICS: Topic[] = [
+  { id: 'numchange', keywords: ['new number', 'changed number', 'change number', 'change my number', 'update number', 'update my number', 'lost my number', 'lost number', 'old number', 'number changed', 'different number', 'lain na number', 'lain na akong number', 'bag o number', 'bago number', 'bag ong number', 'nausab number', 'na ilis number', 'ilis number', 'nawala akong number', 'nawala number', 'wala na akong number', 'wala na ang number', 'no longer use', 'not using that number'] },
+  { id: 'cancel', keywords: ['cancel', 'never mind', 'nevermind', 'ayaw na', 'ayaw lang', 'di na lang', 'dili na lang', 'stop'] },
   { id: 'unlink', keywords: ['unlink', 'unlink account', 'dili ko', 'not my account', 'wrong account'] },
   { id: 'link', keywords: ['link', 'link account', 'connect account', 'register', 'my account'] },
   { id: 'repair', keywords: ['no internet', 'no connection', 'slow', 'intermittent', 'broken', 'repair', 'not working', 'down', 'offline', 'red light', 'los', 'wifi', 'modem', 'router', 'technician', 'internet', 'connection', 'signal', 'loading', 'lag'] },
   { id: 'verify', keywords: ['verify', 'verified', 'approved', 'pending', 'paid', 'paid already', 'received', 'confirm', 'nadawat'] },
   { id: 'pay', keywords: ['pay', 'gcash', 'how to pay', 'payment', 'qr', 'cash', 'collector', 'instapay', 'maya'] },
   { id: 'bill', keywords: ['bill', 'balance', 'due', 'howmuch', 'overdue', 'disconnect', 'disconnection', 'statement', 'amount'] },
-  { id: 'plans', keywords: ['plan', 'plans', 'price', 'speed', 'mbps', 'package', 'upgrade', 'downgrade', 'promo', 'install', 'installation', 'apply', 'new connection'] },
-  { id: 'human', keywords: ['human', 'person', 'agent', 'talk', 'call', 'help', 'hotline', 'contact'] },
+  { id: 'plans', keywords: ['plan', 'plans', 'price', 'speed', 'mbps', 'package', 'upgrade', 'downgrade', 'promo', 'internet plans', 'pila ang plan', 'pila plan', 'tagpila ang plan', 'pila ang internet', 'magkano plan'] },
+  { id: 'apply', keywords: ['apply', 'how to apply', 'application', 'new connection', 'install', 'installation', 'magpa install', 'magpainstall', 'pakabit', 'magpakabit', 'kabit', 'sign up', 'signup', 'subscribe', 'requirements', 'requirement'] },
+  { id: 'coverage', keywords: ['coverage', 'check coverage', 'covered', 'service area', 'area', 'areas', 'available', 'availability', 'sakop', 'abot', 'location', 'lugar', 'dapit', 'mabini', 'pantukan', 'bongabong'] },
+  { id: 'contact', keywords: ['contact', 'contact info', 'contact number', 'hotline', 'office', 'office hours', 'hours', 'open', 'oras', 'abri', 'sirado', 'phone', 'cellphone', 'landline'] },
+  { id: 'human', keywords: ['human', 'person', 'agent', 'talk', 'call', 'help', 'existing customer support'] },
   { id: 'thanks', keywords: ['thanks', 'thank you', 'okay thanks', 'sige salamat'] },
   { id: 'greet', keywords: ['hi', 'hello', 'hey', 'good morning', 'good afternoon', 'good evening', 'maayong buntag', 'maayong hapon', 'maayong gabii', 'maayong adlaw', 'musta', 'kumusta'] },
 ]
@@ -123,6 +129,10 @@ export type Vars = {
   issue?: string
   plan?: string | null
   hotline?: string | null
+  coverage?: string | null
+  hours?: string | null
+  contacts?: string | null
+  mobile?: string
 }
 
 type Lines = Record<Lang, string[]>
@@ -140,8 +150,8 @@ const R: Record<string, Lines> = {
     en: ['To see your account, let’s link it first. 😊 What mobile number is registered with {biz}? (e.g. 09171234567)', 'Sure! First, what’s the mobile number on your {biz} account? I’ll text you a code to link it.'],
   },
   codeSent: {
-    ceb: ['Salamat! Kung naka-register ang number nga nag-end og {last4}, naa nay 6-digit code nga padulong. I-type lang dinhi ang code. 📲 Walay text sulod 5 minutos? I-check ang number o i-type ang "agent".', 'Sige! Kung kini nga number (…{last4}) ang naa sa imong account, gipadala na nako ang code. I-reply lang dinhi ang 6 ka numero. Wala nakadawat? I-type ang "agent".'],
-    en: ['Thanks! If the number ending in {last4} is on an account, a 6-digit code is on its way. Just type it here. 📲 No text in 5 minutes? Check the number or type "agent".', 'Got it — if …{last4} is the number on your account, the code is on its way. Reply here with the 6 digits. Nothing came? Type "agent".'],
+    ceb: ['Salamat! Kung naka-register ang number nga nag-end og {last4}, naa nay 6-digit code nga padulong. I-type lang dinhi ang code. 📲 Walay text sulod 5 minutos? I-check ang number. Nausab na imong number? I-type ang "new number".', 'Sige! Kung kini nga number (…{last4}) ang naa sa imong account, gipadala na nako ang code. I-reply lang dinhi ang 6 ka numero. Wala nakadawat? I-type ang "new number" kung nausab na imong number.'],
+    en: ['Thanks! If the number ending in {last4} is on an account, a 6-digit code is on its way. Just type it here. 📲 No text in 5 minutes? Check the number, or type "new number" if your number changed.', 'Got it — if …{last4} is the number on your account, the code is on its way. Reply here with the 6 digits. Nothing came? Type "new number" if your number changed.'],
   },
   codeWrong: {
     ceb: ['Murag sayop ang code. 🤔 Palihug i-check ug sulayi usab.', 'Dili mo-match ang code. Tan-awa usab ang text ug i-type ang 6 ka numero.'],
@@ -183,6 +193,46 @@ const R: Record<string, Lines> = {
   plans: {
     ceb: ['{planLine}Mao ni among mga plan:{planList}\nKung gusto ka mo-upgrade o mo-apply og bag-ong connection, istoryahon lang ko o among staff. 😊'],
     en: ['{planLine}Here are our plans:{planList}\nIf you want to upgrade or apply for a new connection, just let me or our staff know. 😊'],
+  },
+  coverage: {
+    ceb: ['📍 Mao ni among service area karon: {coverage}.\nSakop ka? I-type ang "how to apply" para makapa-install. Kung dili ka sigurado, i-send lang imong purok, barangay ug lungsod, i-check sa among staff. 😊'],
+    en: ['📍 We currently serve: {coverage}.\nIn one of these areas? Type "how to apply" to get connected. Not sure? Send your purok, barangay and town and our staff will check. 😊'],
+  },
+  coverageUnknown: {
+    ceb: ['I-send lang imong purok, barangay ug lungsod, i-check dayon sa among staff kung sakop ka. 😊'],
+    en: ['Send your purok, barangay and town and our staff will check if we cover your area. 😊'],
+  },
+  contact: {
+    ceb: ['📞 Among mga number:\n{contacts}\n🕖 Office hours: {hours}\nPwede pud ka mag-message diri bisan kanus-a. 😊'],
+    en: ['📞 Our numbers:\n{contacts}\n🕖 Office hours: {hours}\nYou can also message us here anytime. 😊'],
+  },
+  apply: {
+    ceb: ['Sayon ra! 😊\n1) Siguroha nga sakop ka: {coverage}.\n2) Mag-sign up sa bizoftph.com (Create a customer account) ug pili og plan, O i-send diri imong full name, kompleto nga address ug plan nga gusto nimo — ang among staff na ang mo-asikaso.\nI-type ang "plans" para makita ang mga presyo.'],
+    en: ['Easy! 😊\n1) Make sure you’re in our area: {coverage}.\n2) Sign up at bizoftph.com (Create a customer account) and pick a plan, OR send us here your full name, complete address and the plan you want — our staff will take care of it.\nType "plans" to see prices.'],
+  },
+  ncAskName: {
+    ceb: ['Sige, tabangan tika ma-update imong number. 😊 Unsa ang full name nga naka-pangalan sa account? (I-type ang "cancel" kung dili na.)'],
+    en: ['Sure, I’ll help you update your number. 😊 What’s the full name on the account? (Type "cancel" to stop.)'],
+  },
+  ncAskAddress: {
+    ceb: ['Salamat! Unsa ang address sa imong connection? (purok, barangay, lungsod)'],
+    en: ['Thanks! What’s the address of your connection? (purok, barangay, town)'],
+  },
+  ncAskMobile: {
+    ceb: ['Okay! Unsa imong BAG-ONG mobile number? (pananglitan: 09171234567)'],
+    en: ['Okay! What’s your NEW mobile number? (e.g. 09171234567)'],
+  },
+  ncBadMobile: {
+    ceb: ['Murag dili sakto ang number. 🤔 I-type ang 11 ka digit, pananglitan 09171234567.'],
+    en: ['That doesn’t look like a mobile number. 🤔 Please type all 11 digits, e.g. 09171234567.'],
+  },
+  ncDone: {
+    ceb: ['Nadawat na! ✅ I-verify sa among staff (basin tawagan ka nila sa {mobile}) ug i-update nila imong number sulod sa office hours ({hours}). Mag-message ko diri inig human. 🙏'],
+    en: ['Got it! ✅ Our staff will verify it (they may call you at {mobile}) and update your number during office hours ({hours}). I’ll message you here once it’s done. 🙏'],
+  },
+  cancelled: {
+    ceb: ['Sige, gi-cancel na nako. Unsa pa akong matabang nimo? 😊'],
+    en: ['Okay, cancelled. Anything else I can help with? 😊'],
   },
   planLine: { ceb: ['Naka-{plan} plan ka karon. '], en: ['You’re currently on the {plan} plan. '] },
   pay: {

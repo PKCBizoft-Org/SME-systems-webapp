@@ -85,9 +85,16 @@ export async function handleMessage(
   }
   const update = (patch: Record<string, unknown>) => admin.from('messenger_threads').update(patch).eq('psid', thread.psid)
 
-  const { data: tenant } = await admin.from('tenants').select('name, hotline').eq('id', thread.tenant_id).maybeSingle()
+  const { data: tenant } = await admin
+    .from('tenants')
+    .select('name, hotline, coverage_text, office_hours, support_contacts')
+    .eq('id', thread.tenant_id)
+    .maybeSingle()
   const biz = (tenant?.name || 'PKC NetLink').trim()
   const hotline = tenant?.hotline || null
+  const coverage = (tenant?.coverage_text || '').trim() || null
+  const hours = (tenant?.office_hours || '').trim() || (lang === 'ceb' ? 'sa adlaw' : 'during the day')
+  const contacts = (tenant?.support_contacts || '').trim() || hotline || (lang === 'ceb' ? 'I-message lang mi diri.' : 'Just message us here.')
 
   let client: Client | null = null
   if (thread.client_id) {
@@ -100,6 +107,47 @@ export async function handleMessage(
     client = (data as Client) || null
   }
   const name = client?.customer_name || fbName
+
+  // ---- 0. "I changed my number": collect name, address, new number for staff ----
+  if (thread.awaiting?.startsWith('nc_')) {
+    const { data: draft } = await admin
+      .from('messenger_number_requests')
+      .select('id')
+      .eq('psid', thread.psid)
+      .eq('status', 'draft')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (classify(text) === 'cancel' || !draft) {
+      if (draft) await admin.from('messenger_number_requests').update({ status: 'cancelled' }).eq('id', draft.id)
+      await update({ awaiting: null })
+      return { reply: say('cancelled', lang), intent: 'numchange_cancelled' }
+    }
+    const answer = text.trim().slice(0, 200)
+    if (thread.awaiting === 'nc_name') {
+      await admin.from('messenger_number_requests').update({ full_name: answer }).eq('id', draft.id)
+      await update({ awaiting: 'nc_address' })
+      return { reply: say('ncAskAddress', lang), intent: 'numchange_name' }
+    }
+    if (thread.awaiting === 'nc_address') {
+      await admin.from('messenger_number_requests').update({ address: answer }).eq('id', draft.id)
+      await update({ awaiting: 'nc_mobile' })
+      return { reply: say('ncAskMobile', lang), intent: 'numchange_address' }
+    }
+    const newMobile = extractMobile(text)
+    if (!newMobile) return { reply: say('ncBadMobile', lang), intent: 'numchange_bad_mobile' }
+    await admin.from('messenger_number_requests')
+      .update({ new_mobile: newMobile, status: 'open', client_id: thread.client_id })
+      .eq('id', draft.id)
+    await update({ awaiting: null, needs_staff: true })
+    return { reply: say('ncDone', lang, { mobile: newMobile, hours }), intent: 'numchange_sent' }
+  }
+  if (classify(text) === 'numchange') {
+    await admin.from('messenger_number_requests').update({ status: 'cancelled' }).eq('psid', thread.psid).eq('status', 'draft')
+    await admin.from('messenger_number_requests').insert({ tenant_id: thread.tenant_id, psid: thread.psid, client_id: thread.client_id })
+    await update({ awaiting: 'nc_name', link_code_hash: null, pending_client_id: null })
+    return { reply: say('ncAskName', lang), intent: 'numchange' }
+  }
 
   // ---- 1. waiting for the SMS code -----------------------------------------
   const code = extractCode(text)
@@ -148,6 +196,15 @@ export async function handleMessage(
   }
 
   switch (intent) {
+    case 'coverage':
+      return { reply: coverage ? say('coverage', lang, { coverage }) : say('coverageUnknown', lang), intent }
+    case 'apply':
+      return { reply: say('apply', lang, { coverage: coverage || (lang === 'ceb' ? 'pangutan-a among staff' : 'ask our staff') }), intent }
+    case 'contact':
+      return { reply: say('contact', lang, { contacts, hours }), intent }
+    case 'cancel':
+      if (thread.awaiting) await update({ awaiting: null, link_code_hash: null, pending_client_id: null })
+      return { reply: say('cancelled', lang), intent }
     case 'greet':
     case 'thanks':
     case 'pay':
