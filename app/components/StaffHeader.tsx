@@ -193,7 +193,7 @@ export function StaffHeader({ current, roles }: { current: StaffSection; roles: 
   const perms = useSyncExternalStore(subscribePerms, getPerms, () => null);
   const router = useRouter();
   const [askHome, setAskHome] = useState(false);
-  // The business they work for (e.g. PKC NetLink); PKC BIZOFT is the platform.
+  // The business they work for (e.g. PKC NetLink), "Powered by Bizoft" under it.
   const business = useBusinessName();
   const closeAskHome = useCallback(() => setAskHome(false), []);
 
@@ -250,7 +250,7 @@ export function StaffHeader({ current, roles }: { current: StaffSection; roles: 
         {business ? (
           <span className={styles.brandTenant}>
             <strong>{business}</strong>
-            <small>by PKC BIZOFT</small>
+            <small>Powered by Bizoft</small>
           </span>
         ) : (
           <span>

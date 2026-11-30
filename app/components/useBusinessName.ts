@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { createClient } from "../../lib/supabaseClient";
 
 // The business (tenant) the signed-in person belongs to, e.g. "PKC NetLink", so the
-// staff pages carry that business's name and PKC BIZOFT stays as "by PKC BIZOFT".
+// staff pages carry that business's name and PKC BIZOFT stays as "Powered by Bizoft".
 // Looked up once per tab (my_business()), cached in sessionStorage.
 const KEY = "pkc.businessName";
 const supabase = createClient();
