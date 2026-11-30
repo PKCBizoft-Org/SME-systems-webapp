@@ -101,7 +101,7 @@ begin
       raise exception 'The office location is not set yet. Ask your admin to set it in HR > Attendance.';
     end if;
     v_dist := public.geo_distance_m(p_lat, p_lng, t.office_lat, t.office_lng);
-    if v_dist > t.office_radius_m + least(coalesce(p_accuracy, 0), 100) then
+    if v_dist > t.office_radius_m then
       raise exception 'You are about % m from the office. Scan the QR at the office, or use Time in (field) if you start at a customer.', round(v_dist);
     end if;
   elsif t.office_lat is not null then
@@ -113,8 +113,8 @@ begin
   if p_kind = 'in' and v_last = 'in' then raise exception 'You already timed in. Time out first.'; end if;
   if p_kind = 'out' and coalesce(v_last, 'out') = 'out' then raise exception 'You have not timed in today.'; end if;
 
-  insert into public.attendance_logs (tenant_id, user_id, kind, method, work_day, latitude, longitude, accuracy_m, distance_m, client_ref)
-  values (v_tenant, v_uid, p_kind, p_method, v_day, p_lat, p_lng, p_accuracy, v_dist, p_client_ref)
+  insert into public.attendance_logs (tenant_id, user_id, kind, method, at, work_day, latitude, longitude, accuracy_m, distance_m, client_ref)
+  values (v_tenant, v_uid, p_kind, p_method, clock_timestamp(), v_day, p_lat, p_lng, p_accuracy, v_dist, p_client_ref)
   returning id into v_id;
 
   return jsonb_build_object(
