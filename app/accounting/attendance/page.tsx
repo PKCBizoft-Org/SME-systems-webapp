@@ -225,9 +225,8 @@ export default function AttendancePage() {
             </Link>
             <h1>Attendance (HR)</h1>
             <p>
-              Technicians, collectors and inventory staff time in and out in the app: by scanning the office QR (only works
-              near the office) or with <strong>Time in (field)</strong> when they start at a customer. Late = first time in
-              after {settings?.start || "08:00"}.
+              Technicians and collectors time in and out in the app by scanning the office QR. It only works at the office
+              (the phone&apos;s GPS must be near it). Late = first time in after {settings?.start || "08:00"}.
             </p>
           </div>
           <button className={styles.refresh} onClick={() => void load(from, to)} disabled={loading}>
