@@ -46,8 +46,11 @@ export async function sendTyping(psid: string) {
 }
 
 // A normal reply inside the 24-hour window. Messenger allows up to 2,000 characters.
-export async function sendText(psid: string, text: string) {
-  await post({ recipient: { id: psid }, messaging_type: 'RESPONSE', message: { text: text.slice(0, 2000) } })
+export async function sendText(psid: string, text: string, quick: string[] = []) {
+  const message: Record<string, unknown> = { text: text.slice(0, 2000) }
+  // Tap buttons under the reply; tapping sends the title as a normal message.
+  if (quick.length) message.quick_replies = quick.slice(0, 13).map((t) => ({ content_type: 'text', title: t.slice(0, 20), payload: t }))
+  await post({ recipient: { id: psid }, messaging_type: 'RESPONSE', message })
 }
 
 // Customer's public profile name (first_name). Needs the Page token; null if Meta refuses.

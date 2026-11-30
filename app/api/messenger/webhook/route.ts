@@ -87,13 +87,14 @@ async function handleEvent(admin: NonNullable<ReturnType<typeof adminClient>>, t
 
   const psid = ev.sender?.id
   if (!psid) return
-  const text = (msg?.text || ev.postback?.title || '').trim()
+  // The Get Started button and menu items arrive as postbacks; treat them as typed text.
+  const text = (ev.postback?.payload === 'GET_STARTED' ? 'hi' : msg?.text || ev.postback?.title || '').trim()
 
   // Log first; the unique mid stops Meta's retries from answering twice.
   const thread = await getThread(admin, tenantId, psid)
-  const { error: dup } = await admin.from('messenger_messages').insert({
+  const { data: inRow, error: dup } = await admin.from('messenger_messages').insert({
     psid, direction: 'in', body: (text || (msg?.attachments ? '[attachment]' : '')).slice(0, 2000), mid: msg?.mid || null,
-  })
+  }).select('id')
   if (dup && /duplicate|unique/i.test(dup.message)) return
   await admin.from('messenger_threads').update({ last_customer_at: new Date().toISOString() }).eq('psid', psid)
 
@@ -101,16 +102,17 @@ async function handleEvent(admin: NonNullable<ReturnType<typeof adminClient>>, t
 
   let reply: string | null
   let intent: string
+  let quick: string[] = []
   if (!text) {
-    // photo/sticker/voice: let staff look at it
+    // photo/sticker/voice: often a payment receipt; point them to the app and let staff look
     await admin.from('messenger_threads').update({ needs_staff: true }).eq('psid', psid)
-    reply = say('human', 'ceb', {})
+    reply = say('attachment', 'ceb', {})
     intent = 'attachment'
   } else {
     await sendTyping(psid)
     try {
       const fbName = thread.client_id ? null : await profileFirstName(psid)
-      ;({ reply, intent } = await handleMessage(admin, thread, text, fbName))
+      ;({ reply, intent, quick = [] } = await handleMessage(admin, thread, text, fbName))
     } catch (err) {
       console.error('Messenger bot error:', err instanceof Error ? err.message : err)
       await admin.from('messenger_threads').update({ needs_staff: true }).eq('psid', psid)
@@ -121,6 +123,9 @@ async function handleEvent(admin: NonNullable<ReturnType<typeof adminClient>>, t
   if (!reply) return
   // A short pause feels more like a person typing.
   await new Promise((r) => setTimeout(r, Math.min(600 + reply.length * 8, 2000)))
-  await sendText(psid, reply)
+  await sendText(psid, reply, quick)
   await admin.from('messenger_messages').insert({ psid, direction: 'out', body: reply, intent })
+  // Keep what the bot made of the customer's message, for the Teach the bot list.
+  const inId = inRow?.[0]?.id
+  if (inId) await admin.from('messenger_messages').update({ intent }).eq('id', inId)
 }

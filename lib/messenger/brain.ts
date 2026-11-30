@@ -8,7 +8,7 @@ export type Lang = 'ceb' | 'en'
 export type Intent =
   | 'greet' | 'thanks' | 'bill' | 'plans' | 'pay' | 'verify'
   | 'repair' | 'human' | 'link' | 'unlink' | 'fallback'
-  | 'coverage' | 'contact' | 'apply' | 'numchange' | 'cancel'
+  | 'coverage' | 'contact' | 'apply' | 'numchange' | 'cancel' | 'status'
 
 export function normalize(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -46,9 +46,10 @@ type Topic = { id: Intent; keywords: string[] }
 const TOPICS: Topic[] = [
   { id: 'numchange', keywords: ['new number', 'changed number', 'change number', 'change my number', 'update number', 'update my number', 'lost my number', 'lost number', 'old number', 'number changed', 'different number', 'lain na number', 'lain na akong number', 'bag o number', 'bago number', 'bag ong number', 'nausab number', 'na ilis number', 'ilis number', 'nawala akong number', 'nawala number', 'wala na akong number', 'wala na ang number', 'no longer use', 'not using that number'] },
   { id: 'cancel', keywords: ['cancel', 'never mind', 'nevermind', 'ayaw na', 'ayaw lang', 'di na lang', 'dili na lang', 'stop'] },
+  { id: 'status', keywords: ['status', 'asa na', 'asa na ang technician', 'asa na technician', 'kanus a', 'kanusa', 'when will', 'follow up', 'followup', 'moabot', 'padulong', 'eta', 'where is the technician', 'my report', 'akong report', 'update sa report', 'update sa repair', 'repair status'] },
   { id: 'unlink', keywords: ['unlink', 'unlink account', 'dili ko', 'not my account', 'wrong account'] },
   { id: 'link', keywords: ['link', 'link account', 'connect account', 'register', 'my account'] },
-  { id: 'repair', keywords: ['no internet', 'no connection', 'slow', 'intermittent', 'broken', 'repair', 'not working', 'down', 'offline', 'red light', 'los', 'wifi', 'modem', 'router', 'technician', 'internet', 'connection', 'signal', 'loading', 'lag'] },
+  { id: 'repair', keywords: ['no internet', 'no connection', 'slow', 'intermittent', 'broken', 'repair', 'not working', 'down', 'offline', 'red light', 'los', 'outage', 'problem', 'problema', 'report a problem', 'report problema', 'wifi', 'modem', 'router', 'technician', 'internet', 'connection', 'signal', 'loading', 'lag'] },
   { id: 'verify', keywords: ['verify', 'verified', 'approved', 'pending', 'paid', 'paid already', 'received', 'confirm', 'nadawat'] },
   { id: 'pay', keywords: ['pay', 'gcash', 'how to pay', 'payment', 'qr', 'cash', 'collector', 'instapay', 'maya'] },
   { id: 'bill', keywords: ['bill', 'balance', 'due', 'howmuch', 'overdue', 'disconnect', 'disconnection', 'statement', 'amount'] },
@@ -133,6 +134,11 @@ export type Vars = {
   hours?: string | null
   contacts?: string | null
   mobile?: string
+  title?: string
+  detail?: string
+  until?: string
+  when?: string
+  tech?: string
 }
 
 type Lines = Record<Lang, string[]>
@@ -233,6 +239,58 @@ const R: Record<string, Lines> = {
   cancelled: {
     ceb: ['Sige, gi-cancel na nako. Unsa pa akong matabang nimo? 😊'],
     en: ['Okay, cancelled. Anything else I can help with? 😊'],
+  },
+  outageNow: {
+    ceb: ['Pasensya kaayo, {name}! 😔 Naa mi nahibaw-an nga outage sa inyong area karon: {title}.{detail}{until} Gi-ayo na sa among team, dili na kinahanglan mag-report. Mag-text mi inig balik sa serbisyo. 🙏'],
+    en: ['So sorry, {name}! 😔 There’s a known outage in your area right now: {title}.{detail}{until} Our team is already fixing it, so there’s no need to report it. We’ll text you when service is back. 🙏'],
+  },
+  statusNone: {
+    ceb: ['Wala kay open nga repair request karon, {name}. 😊 Kung naa kay problema, ingna lang ko (pananglitan: "wala koy internet").'],
+    en: ['You don’t have an open repair request right now, {name}. 😊 If something’s wrong, just tell me (e.g. "no internet").'],
+  },
+  statusPending: {
+    ceb: ['📋 Imong report ({issue}) naa pa sa listahan sukad {when}. Ang sunod nga available nga technician ang mo-asikaso. Salamat sa pasensya! 🙏'],
+    en: ['📋 Your report ({issue}) is in the queue since {when}. The next available technician will take it. Thanks for your patience! 🙏'],
+  },
+  statusAccepted: {
+    ceb: ['🚐 Naa nay technician sa imong report ({issue}){tech}. Mo-text siya inig padulong na.'],
+    en: ['🚐 A technician has taken your report ({issue}){tech}. They’ll text you when they’re on the way.'],
+  },
+  statusWorking: {
+    ceb: ['🔧 Gi-asikaso na sa among technician{tech} ang imong report ({issue}). Hapit na! 🙏'],
+    en: ['🔧 Our technician{tech} is working on your report ({issue}) now. Almost there! 🙏'],
+  },
+  statusDone: {
+    ceb: ['✅ Nahuman na ang imong last repair ({issue}) sa {when}. Naa pa ba problema? Ingna lang ko.'],
+    en: ['✅ Your last repair ({issue}) was finished on {when}. Still having trouble? Just tell me.'],
+  },
+  attachment: {
+    ceb: ['Salamat sa picture! 📷 Kung resibo kini sa bayad, palihug i-upload sa PKC app (Payment) para ma-verify sa Accounting. Kung lain, tan-awon ni sa among staff. 🙏'],
+    en: ['Thanks for the photo! 📷 If it’s a payment receipt, please upload it in the PKC app (Payment) so Accounting can verify it. Otherwise, our staff will take a look. 🙏'],
+  },
+  leadAskName: {
+    ceb: ['Sayon ra! 😊 Sakop nga area: {coverage}.\nPara ma-schedule ang installation, unsa imong full name? (I-type ang "cancel" kung dili na.)'],
+    en: ['Easy! 😊 Areas we cover: {coverage}.\nTo schedule your installation, what’s your full name? (Type "cancel" to stop.)'],
+  },
+  leadAskAddress: {
+    ceb: ['Salamat! Unsa imong kompleto nga address? (purok, barangay, lungsod)'],
+    en: ['Thanks! What’s your complete address? (purok, barangay, town)'],
+  },
+  leadAskPlan: {
+    ceb: ['Unsa nga plan ang gusto nimo?{planList}\nI-type lang ang speed (pananglitan: 50 Mbps) o "dili pa sure".'],
+    en: ['Which plan would you like?{planList}\nJust type the speed (e.g. 50 Mbps) or "not sure".'],
+  },
+  leadAskMobile: {
+    ceb: ['Last na! Unsa imong mobile number para matawagan ka sa among staff? (pananglitan: 09171234567)'],
+    en: ['Last one! What mobile number can our staff call you on? (e.g. 09171234567)'],
+  },
+  leadDone: {
+    ceb: ['Salamat, {name}! ✅ Nadawat na imong application. Tawagan ka sa among staff sa {mobile} para sa schedule sa installation. 🙏 Pwede pud ka mag-sign up dayon sa bizoftph.com.'],
+    en: ['Thank you, {name}! ✅ Your application is in. Our staff will call you at {mobile} to schedule the installation. 🙏 You can also sign up right away at bizoftph.com.'],
+  },
+  afterHours: {
+    ceb: [' Sirado na ang office karon — mo-reply ang staff inig abli sa {hours}.'],
+    en: [' Our office is closed right now — staff will reply when we open ({hours}).'],
   },
   planLine: { ceb: ['Naka-{plan} plan ka karon. '], en: ['You’re currently on the {plan} plan. '] },
   pay: {

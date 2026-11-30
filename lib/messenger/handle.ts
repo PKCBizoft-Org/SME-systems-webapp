@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createHash, randomBytes, randomInt } from 'node:crypto'
-import { classify, detectLang, disconnectNote, extractCode, extractMobile, issueType, peso, say, type Lang } from './brain'
+import { classify, detectLang, disconnectNote, extractCode, extractMobile, issueType, normalize, peso, say, type Intent, type Lang } from './brain'
 import { normalizePhilippineMobile, sendSms, smsConfigured } from '@/lib/sms'
 
 // What the Messenger bot does with one customer message. Everything that touches
@@ -35,7 +35,29 @@ type Client = {
   disconnection_flag: boolean | null
 }
 
-export type Outcome = { reply: string | null; intent: string }
+export type Outcome = { reply: string | null; intent: string; quick?: string[] }
+
+// Tap buttons offered after greetings and when the bot did not understand.
+const QUICK: Record<Lang, string[]> = {
+  ceb: ['Akong bill', 'Report a problem', 'Repair status', 'Plans', 'Coverage', 'Contact'],
+  en: ['Check my bill', 'Report a problem', 'Repair status', 'Plans', 'Coverage', 'Contact'],
+}
+
+// Is the office closed right now (Manila time)? Reads hours like "7:00 AM to 7:00 PM".
+export function officeClosed(hoursText: string | null, now = new Date()): boolean {
+  const times = [...String(hoursText || '').matchAll(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)/gi)].map((m) => {
+    let h = Number(m[1]) % 12
+    if (m[3].toLowerCase() === 'pm') h += 12
+    return h * 60 + Number(m[2] || 0)
+  })
+  if (times.length < 2) return false
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(now)
+  const mins = Number(parts.find((p) => p.type === 'hour')?.value || 0) * 60 + Number(parts.find((p) => p.type === 'minute')?.value || 0)
+  return mins < times[0] || mins >= times[1]
+}
+
+const shortDay = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' }) : ''
 
 const hashCode = (psid: string, code: string) =>
   createHash('sha256').update(`${psid}:${code}:${process.env.META_APP_SECRET || ''}`).digest('hex')
@@ -95,6 +117,18 @@ export async function handleMessage(
   const coverage = (tenant?.coverage_text || '').trim() || null
   const hours = (tenant?.office_hours || '').trim() || (lang === 'ceb' ? 'sa adlaw' : 'during the day')
   const contacts = (tenant?.support_contacts || '').trim() || hotline || (lang === 'ceb' ? 'I-message lang mi diri.' : 'Just message us here.')
+  const closedNote = officeClosed(tenant?.office_hours || null) ? say('afterHours', lang, { hours }) : ''
+  const planListText = async () => {
+    const { data: plans } = await admin
+      .from('internet_plans')
+      .select('speed, price')
+      .eq('tenant_id', thread.tenant_id)
+      .eq('active', true)
+      .order('price')
+    return (plans || []).length
+      ? (plans || []).map((p) => `\n• ${p.speed} — ${peso(Number(p.price))}${lang === 'ceb' ? ' kada bulan' : '/month'}`).join('')
+      : lang === 'ceb' ? ' makita sa PKC app (Plan & Bills).' : ' see the PKC app (Plan & Bills).'
+  }
 
   let client: Client | null = null
   if (thread.client_id) {
@@ -107,6 +141,44 @@ export async function handleMessage(
     client = (data as Client) || null
   }
   const name = client?.customer_name || fbName
+
+  // ---- 0a. new connection: collect name, address, plan, mobile for staff -------
+  if (thread.awaiting?.startsWith('ld_')) {
+    const { data: lead } = await admin
+      .from('messenger_leads')
+      .select('id, full_name')
+      .eq('psid', thread.psid)
+      .eq('status', 'draft')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (classify(text) === 'cancel' || !lead) {
+      if (lead) await admin.from('messenger_leads').update({ status: 'cancelled' }).eq('id', lead.id)
+      await update({ awaiting: null })
+      return { reply: say('cancelled', lang), intent: 'lead_cancelled', quick: QUICK[lang] }
+    }
+    const answer = text.trim().slice(0, 200)
+    if (thread.awaiting === 'ld_name') {
+      await admin.from('messenger_leads').update({ full_name: answer }).eq('id', lead.id)
+      await update({ awaiting: 'ld_address' })
+      return { reply: say('leadAskAddress', lang), intent: 'lead_name' }
+    }
+    if (thread.awaiting === 'ld_address') {
+      await admin.from('messenger_leads').update({ address: answer }).eq('id', lead.id)
+      await update({ awaiting: 'ld_plan' })
+      return { reply: say('leadAskPlan', lang, { planList: await planListText() }), intent: 'lead_address' }
+    }
+    if (thread.awaiting === 'ld_plan') {
+      await admin.from('messenger_leads').update({ plan: answer }).eq('id', lead.id)
+      await update({ awaiting: 'ld_mobile' })
+      return { reply: say('leadAskMobile', lang), intent: 'lead_plan' }
+    }
+    const leadMobile = extractMobile(text)
+    if (!leadMobile) return { reply: say('ncBadMobile', lang), intent: 'lead_bad_mobile' }
+    await admin.from('messenger_leads').update({ mobile: leadMobile, status: 'new', updated_at: new Date().toISOString() }).eq('id', lead.id)
+    await update({ awaiting: null, needs_staff: true })
+    return { reply: say('leadDone', lang, { name: lead.full_name || fbName, mobile: leadMobile }) + closedNote, intent: 'lead_sent' }
+  }
 
   // ---- 0. "I changed my number": collect name, address, new number for staff ----
   if (thread.awaiting?.startsWith('nc_')) {
@@ -140,7 +212,7 @@ export async function handleMessage(
       .update({ new_mobile: newMobile, status: 'open', client_id: thread.client_id })
       .eq('id', draft.id)
     await update({ awaiting: null, needs_staff: true })
-    return { reply: say('ncDone', lang, { mobile: newMobile, hours }), intent: 'numchange_sent' }
+    return { reply: say('ncDone', lang, { mobile: newMobile, hours }) + closedNote, intent: 'numchange_sent' }
   }
   if (classify(text) === 'numchange') {
     await admin.from('messenger_number_requests').update({ status: 'cancelled' }).eq('psid', thread.psid).eq('status', 'draft')
@@ -171,7 +243,7 @@ export async function handleMessage(
       link_code_hash: null, link_code_expires_at: null, link_attempts: 0, awaiting: null,
     })
     const { data: linked } = await admin.from('clients').select('customer_name').eq('id', thread.pending_client_id).maybeSingle()
-    return { reply: say('linked', lang, { name: linked?.customer_name || fbName }), intent: 'linked' }
+    return { reply: say('linked', lang, { name: linked?.customer_name || fbName }), intent: 'linked', quick: QUICK[lang] }
   }
 
   // ---- 2. a mobile number while not linked: send a code --------------------
@@ -181,8 +253,23 @@ export async function handleMessage(
   }
 
   // ---- 3. normal questions ---------------------------------------------------
-  const intent = classify(text)
-  const needsAccount = intent === 'bill' || intent === 'repair' || intent === 'verify'
+  let intent: Intent = classify(text)
+  // Phrases staff taught on the Messenger page win over the built-in guess.
+  const { data: taught } = await admin
+    .from('messenger_bot_phrases')
+    .select('phrase, intent, answer_ceb, answer_en')
+    .eq('tenant_id', thread.tenant_id)
+    .limit(500)
+  const said = ` ${normalize(text)} `
+  const hit = (taught || [])
+    .filter((t) => normalize(t.phrase) && said.includes(` ${normalize(t.phrase)} `))
+    .sort((a, b) => b.phrase.length - a.phrase.length)[0]
+  if (hit) {
+    const custom = lang === 'ceb' ? hit.answer_ceb || hit.answer_en : hit.answer_en || hit.answer_ceb
+    if (custom) return { reply: custom, intent: 'taught' }
+    if (hit.intent) intent = hit.intent as Intent
+  }
+  const needsAccount = intent === 'bill' || intent === 'repair' || intent === 'verify' || intent === 'status'
 
   if (intent === 'unlink') {
     await update({ client_id: null, linked_at: null, awaiting: null })
@@ -199,42 +286,48 @@ export async function handleMessage(
     case 'coverage':
       return { reply: coverage ? say('coverage', lang, { coverage }) : say('coverageUnknown', lang), intent }
     case 'apply':
-      return { reply: say('apply', lang, { coverage: coverage || (lang === 'ceb' ? 'pangutan-a among staff' : 'ask our staff') }), intent }
+      await admin.from('messenger_leads').update({ status: 'cancelled' }).eq('psid', thread.psid).eq('status', 'draft')
+      await admin.from('messenger_leads').insert({ tenant_id: thread.tenant_id, psid: thread.psid })
+      await update({ awaiting: 'ld_name' })
+      return { reply: say('leadAskName', lang, { coverage: coverage || (lang === 'ceb' ? 'pangutan-a among staff' : 'ask our staff') }), intent }
     case 'contact':
       return { reply: say('contact', lang, { contacts, hours }), intent }
     case 'cancel':
       if (thread.awaiting) await update({ awaiting: null, link_code_hash: null, pending_client_id: null })
-      return { reply: say('cancelled', lang), intent }
+      return { reply: say('cancelled', lang), intent, quick: QUICK[lang] }
     case 'greet':
+      return { reply: say(intent, lang, { name }), intent, quick: QUICK[lang] }
     case 'thanks':
     case 'pay':
     case 'verify':
       return { reply: say(intent, lang, { name }), intent }
+    case 'status':
+      return { reply: await statusReply(admin, client!, lang), intent }
     case 'plans':
-    {
       // The business's real plans, so prices are never made up.
-      const { data: plans } = await admin
-        .from('internet_plans')
-        .select('speed, price')
-        .eq('tenant_id', thread.tenant_id)
-        .eq('active', true)
-        .order('price')
-      const planList = (plans || []).length
-        ? (plans || []).map((p) => `
-• ${p.speed} — ${peso(Number(p.price))}${lang === 'ceb' ? ' kada bulan' : '/month'}`).join('')
-        : lang === 'ceb' ? ' makita sa PKC app (Plan & Bills).' : ' see the PKC app (Plan & Bills).'
-      return { reply: say('plans', lang, { plan: client?.plan_name || null, planList }), intent }
-    }
+      return { reply: say('plans', lang, { plan: client?.plan_name || null, planList: await planListText() }), intent }
     case 'bill':
       return { reply: await billReply(admin, client!, lang), intent }
-    case 'repair':
+    case 'repair': {
+      // A known outage in their area: tell them instead of filing another report.
+      const { data: outage } = await admin.rpc('messenger_active_outage', { p_client: client!.id })
+      const o = Array.isArray(outage) ? outage[0] : null
+      if (o) {
+        const detail = String(o.message || '').replace(/\s+/g, ' ').trim().slice(0, 160)
+        const until = o.ends_at
+          ? (lang === 'ceb' ? ' Gidahom nga mobalik sa ' : ' Expected back by ') +
+            new Date(o.ends_at).toLocaleString('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.'
+          : ''
+        return { reply: say('outageNow', lang, { name: client!.customer_name, title: String(o.title || 'Service interruption'), detail: detail ? ` ${detail}` : '', until }), intent: 'outage_known' }
+      }
       return { reply: await createRepair(admin, client!, text, lang), intent }
+    }
     case 'human':
       await update({ needs_staff: true })
-      return { reply: say('human', lang, { hotline }), intent }
+      return { reply: say('human', lang, { hotline }) + closedNote, intent }
     default:
       await update({ needs_staff: true })
-      return { reply: say('fallback', lang), intent: 'fallback' }
+      return { reply: say('fallback', lang) + closedNote, intent: 'fallback', quick: QUICK[lang] }
   }
 }
 
@@ -306,6 +399,25 @@ async function billReply(admin: SupabaseClient, client: Client, lang: Lang): Pro
   let text = say('bill', lang, { name: client.customer_name, amount: peso(total), due: dueLabel(due) })
   if (client.disconnection_flag) text += disconnectNote(lang)
   return text
+}
+
+// Where their latest repair stands, in the words customers use.
+async function statusReply(admin: SupabaseClient, client: Client, lang: Lang): Promise<string> {
+  const { data } = await admin
+    .from('repair_records')
+    .select('status, problem_description, technician, accepted_at, started_at, arrived_at, completed_at, created_at')
+    .eq('client_id', client.id)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (!data) return say('statusNone', lang, { name: client.customer_name })
+  const issue = String(data.problem_description || 'repair').split(':')[0].slice(0, 60)
+  const tech = data.technician ? ` (${String(data.technician).split(/\s+/)[0]})` : ''
+  const status = String(data.status || '').toLowerCase()
+  if (status === 'completed' || data.completed_at) return say('statusDone', lang, { issue, when: shortDay(data.completed_at || data.created_at) })
+  if (data.started_at || data.arrived_at || status === 'in progress') return say('statusWorking', lang, { issue, tech })
+  if (data.accepted_at) return say('statusAccepted', lang, { issue, tech })
+  return say('statusPending', lang, { issue, when: shortDay(data.created_at) })
 }
 
 async function createRepair(admin: SupabaseClient, client: Client, text: string, lang: Lang): Promise<string> {

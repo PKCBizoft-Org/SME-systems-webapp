@@ -29,6 +29,7 @@ export default function PrivacyPage() {
             <tr><td>Phone push notification token, app version, crash and error reports</td><td>To send notices and fix bugs.</td></tr>
             <tr><td>IP address and device type, handled by our hosting and database providers when you use the site or app</td><td>To deliver the service and keep it safe.</td></tr>
             <tr><td>Sign-in attempts and audit records</td><td>To stop abuse and protect accounts.</td></tr>
+            <tr><td>Facebook Messenger: your Messenger ID, first name and the messages you send our Facebook Page</td><td>To answer you, link the chat to your account (only after you confirm a code sent to your registered mobile), file repair requests, and let our staff follow up.</td></tr>
             <tr><td>Technicians only: live location while the Jobs screen is open (never in the background)</td><td>To dispatch the nearest technician and show arrival.</td></tr>
             <tr><td>Fingerprint or face unlock, if you turn it on</td><td>Checked by your phone only. We never receive or store your fingerprint or face.</td></tr>
           </tbody>
@@ -57,6 +58,7 @@ export default function PrivacyPage() {
           <li><b>Google Firebase</b> &ndash; phone push notifications.</li>
           <li><b>Cloudflare</b> &ndash; our web address (DNS) and protection against attacks.</li>
           <li><b>Semaphore</b> &ndash; SMS alerts, where used.</li>
+          <li><b>Meta (Facebook Messenger)</b> &ndash; when you message our Facebook Page. Our chat assistant replies only to messages you send, and we never use Messenger for ads. To delete your Messenger chat history with us, type &ldquo;unlink&rdquo; in the chat and email {CONTACT_EMAIL}.</li>
           <li><b>OpenStreetMap Nominatim and Google Maps</b> &ndash; finding and showing addresses and routes.</li>
           <li><b>GCash and your bank</b> &ndash; when you pay. We do not receive your GCash PIN or bank password.</li>
         </ul>
