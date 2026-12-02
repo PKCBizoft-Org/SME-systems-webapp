@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createHash, randomBytes, randomInt } from 'node:crypto'
-import { classify, detectLang, disconnectNote, extractCode, extractMobile, issueType, normalize, peso, say, type Intent, type Lang } from './brain'
+import { classify, detectLang, disconnectNote, extractCode, extractMobile, feeText, issueType, normalize, peso, say, type Intent, type Lang } from './brain'
 import { normalizePhilippineMobile, sendSms, smsConfigured } from '@/lib/sms'
 
 // What the Messenger bot does with one customer message. Everything that touches
@@ -39,8 +39,8 @@ export type Outcome = { reply: string | null; intent: string; quick?: string[] }
 
 // Tap buttons offered after greetings and when the bot did not understand.
 const QUICK: Record<Lang, string[]> = {
-  ceb: ['Akong bill', 'Report a problem', 'Repair status', 'Plans', 'Coverage', 'Contact'],
-  en: ['Check my bill', 'Report a problem', 'Repair status', 'Plans', 'Coverage', 'Contact'],
+  ceb: ['Akong bill', 'Report a problem', 'Repair status', 'Magpa-install', 'Plans', 'Coverage', 'Contact'],
+  en: ['Check my bill', 'Report a problem', 'Repair status', 'New connection', 'Plans', 'Coverage', 'Contact'],
 }
 
 // Is the office closed right now (Manila time)? Reads hours like "7:00 AM to 7:00 PM".
@@ -55,6 +55,9 @@ export function officeClosed(hoursText: string | null, now = new Date()): boolea
   const mins = Number(parts.find((p) => p.type === 'hour')?.value || 0) * 60 + Number(parts.find((p) => p.type === 'minute')?.value || 0)
   return mins < times[0] || mins >= times[1]
 }
+
+// 639171234567 -> 09171234567, the way people write it.
+const localMobile = (m: string | null | undefined) => (m ? '0' + String(m).slice(-10) : '')
 
 const shortDay = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' }) : ''
@@ -109,7 +112,7 @@ export async function handleMessage(
 
   const { data: tenant } = await admin
     .from('tenants')
-    .select('name, hotline, coverage_text, office_hours, support_contacts')
+    .select('name, hotline, coverage_text, office_hours, support_contacts, install_fee, install_fee_regular')
     .eq('id', thread.tenant_id)
     .maybeSingle()
   const biz = (tenant?.name || 'PKC NetLink').trim()
@@ -117,6 +120,7 @@ export async function handleMessage(
   const coverage = (tenant?.coverage_text || '').trim() || null
   const hours = (tenant?.office_hours || '').trim() || (lang === 'ceb' ? 'sa adlaw' : 'during the day')
   const contacts = (tenant?.support_contacts || '').trim() || hotline || (lang === 'ceb' ? 'I-message lang mi diri.' : 'Just message us here.')
+  const fee = feeText(lang, tenant?.install_fee != null ? Number(tenant.install_fee) : null, tenant?.install_fee_regular != null ? Number(tenant.install_fee_regular) : null)
   const closedNote = officeClosed(tenant?.office_hours || null) ? say('afterHours', lang, { hours }) : ''
   const planListText = async () => {
     const { data: plans } = await admin
@@ -142,7 +146,7 @@ export async function handleMessage(
   }
   const name = client?.customer_name || fbName
 
-  // ---- 0a. new connection: collect name, address, plan, mobile for staff -------
+  // ---- 0a. new connection: active contact number, then installation address; a technician calls to survey
   if (thread.awaiting?.startsWith('ld_')) {
     const { data: lead } = await admin
       .from('messenger_leads')
@@ -157,27 +161,33 @@ export async function handleMessage(
       await update({ awaiting: null })
       return { reply: say('cancelled', lang), intent: 'lead_cancelled', quick: QUICK[lang] }
     }
-    const answer = text.trim().slice(0, 200)
-    if (thread.awaiting === 'ld_name') {
-      await admin.from('messenger_leads').update({ full_name: answer }).eq('id', lead.id)
-      await update({ awaiting: 'ld_address' })
-      return { reply: say('leadAskAddress', lang), intent: 'lead_name' }
+    // Asking about plans or prices mid-way: answer, then repeat the question.
+    const step = thread.awaiting === 'ld_address' ? 'leadAskInstallAddress' : 'leadStart'
+    if (!extractMobile(text) && classify(text) === 'plans') {
+      // Fee is already in the plans text, so leave it out of the repeated question.
+      const again = step === 'leadStart' ? say('leadStart', lang, { biz }) : say(step, lang)
+      return { reply: say('plans', lang, { plan: client?.plan_name || null, planList: await planListText(), fee }) + '\n\n' + again, intent: 'lead_plans' }
     }
     if (thread.awaiting === 'ld_address') {
-      await admin.from('messenger_leads').update({ address: answer }).eq('id', lead.id)
-      await update({ awaiting: 'ld_plan' })
-      return { reply: say('leadAskPlan', lang, { planList: await planListText() }), intent: 'lead_address' }
+      const address = text.trim().slice(0, 200)
+      const { data: done } = await admin.from('messenger_leads')
+        .update({ address, status: 'new', updated_at: new Date().toISOString() })
+        .eq('id', lead.id).select('mobile').maybeSingle()
+      await update({ awaiting: null, needs_staff: true })
+      return { reply: say('leadSurvey', lang, { name: lead.full_name || fbName, mobile: localMobile(done?.mobile) }) + closedNote, intent: 'lead_sent' }
     }
-    if (thread.awaiting === 'ld_plan') {
-      await admin.from('messenger_leads').update({ plan: answer }).eq('id', lead.id)
-      await update({ awaiting: 'ld_mobile' })
-      return { reply: say('leadAskMobile', lang), intent: 'lead_plan' }
-    }
+    // ld_mobile (and older drafts still on ld_name / ld_plan): get an active number first.
     const leadMobile = extractMobile(text)
-    if (!leadMobile) return { reply: say('ncBadMobile', lang), intent: 'lead_bad_mobile' }
-    await admin.from('messenger_leads').update({ mobile: leadMobile, status: 'new', updated_at: new Date().toISOString() }).eq('id', lead.id)
-    await update({ awaiting: null, needs_staff: true })
-    return { reply: say('leadDone', lang, { name: lead.full_name || fbName, mobile: leadMobile }) + closedNote, intent: 'lead_sent' }
+    if (!leadMobile) {
+      if (thread.awaiting !== 'ld_mobile') {
+        await update({ awaiting: 'ld_mobile' })
+        return { reply: say('leadStart', lang, { biz, fee }), intent: 'lead_restart' }
+      }
+      return { reply: say('ncBadMobile', lang), intent: 'lead_bad_mobile' }
+    }
+    await admin.from('messenger_leads').update({ mobile: leadMobile, full_name: lead.full_name || fbName || null }).eq('id', lead.id)
+    await update({ awaiting: 'ld_address' })
+    return { reply: say('leadAskInstallAddress', lang), intent: 'lead_mobile' }
   }
 
   // ---- 0. "I changed my number": collect name, address, new number for staff ----
@@ -287,9 +297,9 @@ export async function handleMessage(
       return { reply: coverage ? say('coverage', lang, { coverage }) : say('coverageUnknown', lang), intent }
     case 'apply':
       await admin.from('messenger_leads').update({ status: 'cancelled' }).eq('psid', thread.psid).eq('status', 'draft')
-      await admin.from('messenger_leads').insert({ tenant_id: thread.tenant_id, psid: thread.psid })
-      await update({ awaiting: 'ld_name' })
-      return { reply: say('leadAskName', lang, { coverage: coverage || (lang === 'ceb' ? 'pangutan-a among staff' : 'ask our staff') }), intent }
+      await admin.from('messenger_leads').insert({ tenant_id: thread.tenant_id, psid: thread.psid, full_name: client?.customer_name || fbName || null })
+      await update({ awaiting: 'ld_mobile' })
+      return { reply: say('leadStart', lang, { biz, fee }), intent }
     case 'contact':
       return { reply: say('contact', lang, { contacts, hours }), intent }
     case 'cancel':
@@ -305,7 +315,7 @@ export async function handleMessage(
       return { reply: await statusReply(admin, client!, lang), intent }
     case 'plans':
       // The business's real plans, so prices are never made up.
-      return { reply: say('plans', lang, { plan: client?.plan_name || null, planList: await planListText() }), intent }
+      return { reply: say('plans', lang, { plan: client?.plan_name || null, planList: await planListText(), fee }), intent }
     case 'bill':
       return { reply: await billReply(admin, client!, lang), intent }
     case 'repair': {

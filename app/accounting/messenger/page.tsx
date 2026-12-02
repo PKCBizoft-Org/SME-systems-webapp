@@ -38,7 +38,7 @@ const INTENT_LABELS: Record<string, string> = {
   repair: "Internet problem (creates a repair)",
   status: "Repair status",
   plans: "Plans and prices",
-  apply: "New connection (collects name, address, plan)",
+  apply: "New connection (collects contact number and installation address)",
   coverage: "Coverage areas",
   contact: "Contact numbers and office hours",
   human: "Pass to staff",

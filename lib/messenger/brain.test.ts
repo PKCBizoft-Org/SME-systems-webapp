@@ -59,3 +59,33 @@ test('say fills variables and varies', () => {
   assert.ok(say('repairDuplicate', 'ceb', {}, () => 0).startsWith('Naa na kay open nga report bahin ani, ug'))
   assert.ok(say('human', 'en', { hotline: '0917' }, () => 0).includes('call 0917'))
 })
+
+test('new connection wins over repair/link (PKC test chats 2026-12-02)', () => {
+  for (const m of [
+    'pwede po patauod ug internet?', 'Magpatawod ko ug internet', 'magpatauod ko', 'pa-tauod ko internet',
+    'wala pa po ko naka register, magpatauod pa po', 'Wala pa man ko nakaregister', 'new connection please',
+    'gusto ko og internet', 'magpa install ko', 'I want to get internet', 'bag ong client ko',
+  ]) assert.equal(classify(m), 'apply', m)
+  // real repair reports must stay repair
+  for (const m of ['wala koy internet', 'putol putol akong internet', 'no internet since morning', 'report a problem'])
+    assert.equal(classify(m), 'repair', m)
+  assert.equal(classify('link my account'), 'link')
+})
+
+test('casual greetings', () => {
+  for (const m of ['Gud eve po?', 'good eve', 'gud pm po', 'maayong gabi']) assert.equal(classify(m), 'greet', m)
+})
+
+test('install fee line and promo', async () => {
+  const { feeText } = await import('./brain.ts')
+  assert.equal(feeText('en', 250, 1000), 'only ₱250 (promo, regularly ₱1,000)')
+  assert.equal(feeText('en', 750, null), '₱750')
+  assert.equal(feeText('en', 750, 500), '₱750')
+  const start = say('leadStart', 'ceb', { biz: 'PKC NetLink', fee: feeText('ceb', 250, 1000) }, () => 0)
+  assert.ok(start.includes('Installation fee: ₱250 lang (promo, gikan sa ₱1,000)'))
+  assert.ok(start.includes('active nga contact number'))
+  assert.ok(!say('leadStart', 'en', { biz: 'X' }, () => 0).includes('Installation fee'))
+  const plans = say('plans', 'en', { planList: '\n• 50 Mbps — ₱750/month', fee: '₱250' }, () => 0)
+  assert.ok(plans.includes('₱750/month\n🔧 Installation fee: ₱250\nIf you want'), plans)
+  assert.ok(say('leadSurvey', 'en', { name: 'Paul Kent', mobile: '09171234567' }, () => 0).includes('technician will contact you at 09171234567 to survey'))
+})

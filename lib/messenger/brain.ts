@@ -59,8 +59,26 @@ const TOPICS: Topic[] = [
   { id: 'contact', keywords: ['contact', 'contact info', 'contact number', 'hotline', 'office', 'office hours', 'hours', 'open', 'oras', 'abri', 'sirado', 'phone', 'cellphone', 'landline'] },
   { id: 'human', keywords: ['human', 'person', 'agent', 'talk', 'call', 'help', 'existing customer support'] },
   { id: 'thanks', keywords: ['thanks', 'thank you', 'okay thanks', 'sige salamat'] },
-  { id: 'greet', keywords: ['hi', 'hello', 'hey', 'good morning', 'good afternoon', 'good evening', 'maayong buntag', 'maayong hapon', 'maayong gabii', 'maayong adlaw', 'musta', 'kumusta'] },
+  { id: 'greet', keywords: ['hi', 'hello', 'hey', 'good morning', 'good afternoon', 'good evening', 'good eve', 'gud eve', 'gud evening', 'gud morning', 'gud am', 'gud pm', 'good am', 'good pm', 'gudmorning', 'gudeve', 'goodeve', 'evening', 'morning', 'afternoon', 'maayong buntag', 'maayong hapon', 'maayong gabii', 'maayong gabi', 'maayong adlaw', 'musta', 'kumusta'] },
 ]
+
+// "I want internet installed" in the ways people really type it. Checked before
+// scoring, because these messages also say "internet" (repair) or "register" (link).
+const NEW_CONNECTION = [
+  /\b(mag)?pa ?-?(tau ?-?od|tawod|taod|taud|tauod|tau-od|kabit|install|instal|instol)\b/,
+  /\b(mag|mo|ma)?(tau ?-?od|tawod|taod|taud|tauod)\b/,
+  /\bnew (internet|connection|client|customer|subscriber|account|installation)\b/,
+  /\bbag ?-?o ?-?ng? (internet|connection|client|customer|account|subscriber)\b/,
+  /\b(wala|dili|di|wa) pa (po |man |gyud |jud |gud )*(ko|ako|mi|kami)( po| man| gyud| jud)*( ka)? ?(naka ?-?register|nakaregister|registered|customer|client|member|subscriber)\b/,
+  /\bnot (yet )?(a )?(registered|customer|client|subscriber)\b/,
+  /\b(want|need|like) (to (have|get|apply for) )?(an? )?(internet|wifi|connection)\b/,
+  /\bgusto (ko|nako|mi|kami) (og |ug |mag |magpa )?(internet|wifi|connection)/,
+]
+
+export function wantsNewConnection(input: string): boolean {
+  const t = normalize(input)
+  return NEW_CONNECTION.some((re) => re.test(t))
+}
 
 function lev(a: string, b: string): number {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)])
@@ -74,6 +92,7 @@ function lev(a: string, b: string): number {
 export function classify(input: string): Intent {
   const text = normalize(input)
   if (!text) return 'fallback'
+  if (wantsNewConnection(text)) return 'apply'
   const toks: string[] = []
   for (const t of text.split(' ')) {
     toks.push(t)
@@ -139,6 +158,8 @@ export type Vars = {
   until?: string
   when?: string
   tech?: string
+  fee?: string
+  regular?: string
 }
 
 type Lines = Record<Lang, string[]>
@@ -197,8 +218,8 @@ const R: Record<string, Lines> = {
     en: ['You have no balance right now, {name}! ✅ Thanks for paying on time. 🙏', 'You’re all clear, {name}! ✅ Nothing to pay right now.'],
   },
   plans: {
-    ceb: ['{planLine}Mao ni among mga plan:{planList}\nKung gusto ka mo-upgrade o mo-apply og bag-ong connection, istoryahon lang ko o among staff. 😊'],
-    en: ['{planLine}Here are our plans:{planList}\nIf you want to upgrade or apply for a new connection, just let me or our staff know. 😊'],
+    ceb: ['{planLine}Mao ni among mga plan:{planList}{feeLine}\nKung gusto ka mo-upgrade o magpa-install, ingna lang ko. 😊'],
+    en: ['{planLine}Here are our plans:{planList}{feeLine}\nIf you want to upgrade or get a new connection, just tell me. 😊'],
   },
   coverage: {
     ceb: ['📍 Mao ni among service area karon: {coverage}.\nSakop ka? I-type ang "how to apply" para makapa-install. Kung dili ka sigurado, i-send lang imong purok, barangay ug lungsod, i-check sa among staff. 😊'],
@@ -268,25 +289,19 @@ const R: Record<string, Lines> = {
     ceb: ['Salamat sa picture! 📷 Kung resibo kini sa bayad, palihug i-upload sa PKC app (Payment) para ma-verify sa Accounting. Kung lain, tan-awon ni sa among staff. 🙏'],
     en: ['Thanks for the photo! 📷 If it’s a payment receipt, please upload it in the PKC app (Payment) so Accounting can verify it. Otherwise, our staff will take a look. 🙏'],
   },
-  leadAskName: {
-    ceb: ['Sayon ra! 😊 Sakop nga area: {coverage}.\nPara ma-schedule ang installation, unsa imong full name? (I-type ang "cancel" kung dili na.)'],
-    en: ['Easy! 😊 Areas we cover: {coverage}.\nTo schedule your installation, what’s your full name? (Type "cancel" to stop.)'],
+  leadStart: {
+    ceb: ['Salamat sa pag-interes sa {biz}! 😊{feeLine}\nPara ma-check kung ma-installan ang inyong lugar, unsa imong active nga contact number? (pananglitan: 09171234567)\n(I-type ang "cancel" kung dili na.)'],
+    en: ['Thanks for your interest in {biz}! 😊{feeLine}\nTo check if we can install in your area, what’s your active contact number? (e.g. 09171234567)\n(Type "cancel" to stop.)'],
   },
-  leadAskAddress: {
-    ceb: ['Salamat! Unsa imong kompleto nga address? (purok, barangay, lungsod)'],
-    en: ['Thanks! What’s your complete address? (purok, barangay, town)'],
+  feeLine: { ceb: ['\n🔧 Installation fee: {fee}'], en: ['\n🔧 Installation fee: {fee}'] },
+  feePromo: { ceb: ['{fee} lang (promo, gikan sa {regular})'], en: ['only {fee} (promo, regularly {regular})'] },
+  leadAskInstallAddress: {
+    ceb: ['Salamat! Asa ang address sa installation? (purok, barangay, lungsod — apil na ang landmark kung naa)'],
+    en: ['Thanks! Where is the installation address? (purok, barangay, town — add a landmark if you can)'],
   },
-  leadAskPlan: {
-    ceb: ['Unsa nga plan ang gusto nimo?{planList}\nI-type lang ang speed (pananglitan: 50 Mbps) o "dili pa sure".'],
-    en: ['Which plan would you like?{planList}\nJust type the speed (e.g. 50 Mbps) or "not sure".'],
-  },
-  leadAskMobile: {
-    ceb: ['Last na! Unsa imong mobile number para matawagan ka sa among staff? (pananglitan: 09171234567)'],
-    en: ['Last one! What mobile number can our staff call you on? (e.g. 09171234567)'],
-  },
-  leadDone: {
-    ceb: ['Salamat, {name}! ✅ Nadawat na imong application. Tawagan ka sa among staff sa {mobile} para sa schedule sa installation. 🙏 Pwede pud ka mag-sign up dayon sa bizoftph.com.'],
-    en: ['Thank you, {name}! ✅ Your application is in. Our staff will call you at {mobile} to schedule the installation. 🙏 You can also sign up right away at bizoftph.com.'],
+  leadSurvey: {
+    ceb: ['Salamat, {name}! ✅ Nadawat na. Kontakon ka sa among technician sa {mobile} para ma-survey ang area ug ma-check kung ma-installan. 🙏\nGusto makita ang mga plan? I-type lang ang "plans".'],
+    en: ['Thank you, {name}! ✅ Got it. Our technician will contact you at {mobile} to survey the area and check if we can install there. 🙏\nWant to see our plans? Just type "plans".'],
   },
   afterHours: {
     ceb: [' Sirado na ang office karon — mo-reply ang staff inig abli sa {hours}.'],
@@ -319,8 +334,8 @@ const R: Record<string, Lines> = {
   },
   hotlineLine: { ceb: [' Kung dinalian, tawag sa {hotline}.'], en: [' If it’s urgent, call {hotline}.'] },
   fallback: {
-    ceb: ['Pasensya, wala kaayo ko kasabot. 😅 Makatabang ko sa: bill ug balance, unsaon pagbayad, status sa bayad, o problema sa internet. Kung lain, i-pass nako sa among staff.', 'Hmm, dili ko sigurado ana. 🤔 Pwede ko mutabang sa bill, bayad, o internet nga problema — o hulata among staff, mo-reply sila diri.'],
-    en: ['Sorry, I didn’t quite get that. 😅 I can help with your bill and balance, how to pay, payment status, or internet problems. For anything else, I’ll pass you to our staff.', 'Hmm, I’m not sure about that one. 🤔 I can help with bills, payments, or internet problems — or our staff will reply here.'],
+    ceb: ['Pasensya, wala kaayo ko kasabot. 😅 Makatabang ko sa: bill ug balance, unsaon pagbayad, status sa bayad, problema sa internet, o magpa-install og bag-ong internet. Kung lain, i-pass nako sa among staff.', 'Hmm, dili ko sigurado ana. 🤔 Pwede ko mutabang sa bill, bayad, internet nga problema, o magpa-install — o hulata among staff, mo-reply sila diri.'],
+    en: ['Sorry, I didn’t quite get that. 😅 I can help with your bill and balance, how to pay, payment status, internet problems, or a new connection. For anything else, I’ll pass you to our staff.', 'Hmm, I’m not sure about that one. 🤔 I can help with bills, payments, internet problems, or a new connection — or our staff will reply here.'],
   },
   error: {
     ceb: ['Pasensya, naa koy problema karon. 😅 I-pass nako ni sa among staff.'],
@@ -343,6 +358,7 @@ export function say(key: keyof typeof R | string, lang: Lang, v: Vars = {}, rnd:
   const opts = set[lang]
   const vars: Vars & Record<string, unknown> = { ...v, name: v.name ? firstName(v.name) : '' }
   if (key === 'plans') vars.planLine = v.plan ? fill(R.planLine[lang][0], v) : ''
+  vars.feeLine = v.fee ? fill(R.feeLine[lang][0], v) : ''
   if (key === 'human') vars.hotlineLine = v.hotline ? fill(R.hotlineLine[lang][0], v) : ''
   if (key === 'bill') {
     vars.due = v.due ? fill(R.billDue[lang][0], v) : ''
@@ -359,6 +375,13 @@ export function say(key: keyof typeof R | string, lang: Lang, v: Vars = {}, rnd:
 
 export function disconnectNote(lang: Lang): string {
   return R.billDisconnect[lang][0]
+}
+
+// "₱250" or "only ₱250 (promo, regularly ₱1,000)" when a higher regular price is set.
+export function feeText(lang: Lang, fee: number | null, regular: number | null): string {
+  if (!fee || fee <= 0) return ''
+  if (regular && regular > fee) return fill(R.feePromo[lang][0], { fee: peso(fee), regular: peso(regular) })
+  return peso(fee)
 }
 
 export function firstName(full: string): string {

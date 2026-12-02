@@ -26,6 +26,8 @@ export default function PlansPage() {
   const [installFee, setInstallFee] = useState(750);
   const [feeEditing, setFeeEditing] = useState(false);
   const [feeInput, setFeeInput] = useState("");
+  const [installFeeRegular, setInstallFeeRegular] = useState<number | null>(null);
+  const [regularInput, setRegularInput] = useState("");
 
   // One form for both: editing an existing plan, or adding a new one.
   const [editing, setEditing] = useState<Plan | "new" | null>(null);
@@ -49,6 +51,7 @@ export default function PlansPage() {
     else {
       setPlans(result.plans || []);
       if (typeof result.installFee === "number") setInstallFee(result.installFee);
+      setInstallFeeRegular(typeof result.installFeeRegular === "number" ? result.installFeeRegular : null);
     }
     setLoading(false);
   }, [router, token]);
@@ -105,7 +108,7 @@ export default function PlansPage() {
       const response = await fetch("/api/accounting/plans", {
         method: "PUT",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${access}` },
-        body: JSON.stringify({ installFee: fee }),
+        body: JSON.stringify({ installFee: fee, installFeeRegular: regularInput.trim() === "" ? null : Number(regularInput) }),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result?.error || "Could not save the installation fee.");
@@ -199,6 +202,12 @@ export default function PlansPage() {
                 <dt>Amount</dt>
                 <dd>{formatPeso(installFee)}</dd>
               </div>
+              {installFeeRegular != null && installFeeRegular > installFee && (
+                <div>
+                  <dt>Promo, regular price</dt>
+                  <dd>{formatPeso(installFeeRegular)}</dd>
+                </div>
+              )}
             </dl>
             <div className={styles.actions}>
               <button
@@ -206,6 +215,7 @@ export default function PlansPage() {
                 onClick={() => {
                   setMessage(null);
                   setFeeInput(String(installFee));
+                  setRegularInput(installFeeRegular != null ? String(installFeeRegular) : "");
                   setFeeEditing(true);
                 }}
               >
@@ -253,6 +263,13 @@ export default function PlansPage() {
               value={feeInput}
               inputMode="decimal"
               onChange={(e) => setFeeInput(e.target.value)}
+            />
+            <input
+              className={styles.noteBox}
+              placeholder="Regular price if this is a promo (leave empty if not)"
+              value={regularInput}
+              inputMode="decimal"
+              onChange={(e) => setRegularInput(e.target.value)}
             />
             {message?.kind === "error" && <div className={styles.modalError}>{message.text}</div>}
             <div className={styles.modalActions}>

@@ -42,11 +42,12 @@ export async function GET(request: NextRequest) {
   const counts: Record<string, number> = {}
   for (const row of clients || []) if (row.plan_name) counts[row.plan_name] = (counts[row.plan_name] || 0) + 1
 
-  const { data: tenant } = await ctx.caller.admin.from('tenants').select('install_fee').eq('id', ctx.tenantId).maybeSingle()
+  const { data: tenant } = await ctx.caller.admin.from('tenants').select('install_fee, install_fee_regular').eq('id', ctx.tenantId).maybeSingle()
 
   return NextResponse.json({
     plans: (plans || []).map((p) => ({ ...p, customers: counts[p.plan_name] || 0 })),
     installFee: Number(tenant?.install_fee ?? 750),
+    installFeeRegular: tenant?.install_fee_regular != null ? Number(tenant.install_fee_regular) : null,
   })
 }
 
@@ -60,9 +61,15 @@ export async function PUT(request: NextRequest) {
   if (!Number.isFinite(fee) || fee <= 0 || fee > 100000 || Math.round(fee * 100) !== fee * 100) {
     return NextResponse.json({ error: 'Enter an installation fee above zero, up to 100,000 (up to 2 decimals).' }, { status: 400 })
   }
+  // Optional regular price: when higher than the fee, the bot calls the fee a promo.
+  const regularRaw = body.installFeeRegular
+  const regular = regularRaw === null || regularRaw === undefined || regularRaw === '' ? null : Number(regularRaw)
+  if (regular !== null && (!Number.isFinite(regular) || regular <= fee || regular > 100000)) {
+    return NextResponse.json({ error: 'The regular price must be higher than the installation fee (or left empty for no promo).' }, { status: 400 })
+  }
 
   const { data: before } = await ctx.caller.admin.from('tenants').select('install_fee').eq('id', ctx.tenantId).maybeSingle()
-  const { error } = await ctx.caller.admin.from('tenants').update({ install_fee: fee }).eq('id', ctx.tenantId)
+  const { error } = await ctx.caller.admin.from('tenants').update({ install_fee: fee, install_fee_regular: regular }).eq('id', ctx.tenantId)
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
 
   await ctx.caller.admin.from('audit_log').insert({
@@ -70,7 +77,7 @@ export async function PUT(request: NextRequest) {
     changed_by_email: ctx.caller.user.email || 'Unknown',
     field_name: 'install_fee_updated',
     old_value: String(before?.install_fee ?? ''),
-    new_value: `PHP ${fee}`,
+    new_value: regular ? `PHP ${fee} (promo, regular PHP ${regular})` : `PHP ${fee}`,
   })
   return NextResponse.json({ ok: true })
 }

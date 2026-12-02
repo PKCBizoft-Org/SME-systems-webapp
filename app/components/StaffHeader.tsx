@@ -88,7 +88,7 @@ const GROUPS: { key: GroupKey; label: string; roles: string[]; badge?: Item["bad
   },
   {
     key: "billing",
-    label: "Billing",
+    label: "Accounting",
     roles: ["admin", "accounting"],
     badge: "payments",
     items: [
@@ -201,7 +201,7 @@ export function StaffHeader({ current, roles }: { current: StaffSection; roles: 
   const closeAskHome = useCallback(() => setAskHome(false), []);
 
   const isAdmin = roles.includes("admin");
-  // Accounting only handles money, so Billing is the only group they get.
+  // Accounting only handles money, so Accounting is the only group they get.
   const accountingOnly =
     roles.includes("accounting") && !["admin", "technician", "inventory"].some((role) => roles.includes(role));
 
