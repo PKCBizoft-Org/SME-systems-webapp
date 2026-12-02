@@ -88,7 +88,7 @@ export default function OpenAppPage() {
           href={downloadHref}
           style={{
             display: 'block',
-            border: '1px solid rgba(160,220,235,0.16)',
+border: '1px solid rgba(160,220,235,0.16)',
             color: '#e8f1f5',
             fontWeight: 700,
             textDecoration: 'none',
