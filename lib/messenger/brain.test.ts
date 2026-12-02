@@ -150,3 +150,15 @@ test('pay texts', () => {
     for (const l of ['ceb', 'en'] as const)
       assert.ok(!say(k, l, { name: 'Ana', biz: 'PKC', amount: '₱1', ref: '123', receipt: 'R', detail: ' x' }, () => 0).includes('{'), k)
 })
+
+test('text-speak and shortcuts', () => {
+  const cases: [string, string][] = [
+    ['hnay kaau', 'repair'], ['ngputol2', 'repair'], ['unsaon pgbyad', 'pay'], ['nkabayad nko', 'verify'],
+    ['pls check', 'human'], ['pki check', 'human'], ['pa connect', 'apply'], ['kailan darating', 'status'],
+    ['asan na technician', 'status'], ['wla net', 'repair'], ['pila bill q', 'bill'], ['how 2 pay', 'pay'],
+    ['helloooo', 'greet'], ['slmat po', 'thanks'],
+  ]
+  for (const [m, want] of cases) assert.equal(classify(m), want, m)
+  assert.equal(issueType('hnay kaau'), 'Slow Internet')
+  assert.equal(issueType('ngputol2 akong net'), 'Intermittent Connection')
+})

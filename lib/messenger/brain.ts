@@ -24,7 +24,7 @@ const CEB_WORDS = new Set([
 ])
 
 export function detectLang(text: string): Lang {
-  const toks = normalize(text).split(' ')
+  const toks = expandShort(normalize(text)).split(' ')
   let hits = 0
   for (const t of toks) if (CEB_WORDS.has(t)) hits++
   return hits >= 1 && (hits >= 2 || toks.length <= 3) ? 'ceb' : 'en'
@@ -52,14 +52,14 @@ const TOPICS: Topic[] = [
   { id: 'unlink', keywords: ['unlink', 'unlink account', 'dili ko', 'not my account', 'wrong account'] },
   { id: 'link', keywords: ['link', 'link account', 'connect account', 'register', 'my account'] },
   { id: 'repair', keywords: ['no internet', 'no connection', 'slow', 'intermittent', 'broken', 'repair', 'not working', 'down', 'offline', 'red light', 'los', 'outage', 'problem', 'problema', 'report a problem', 'report problema', 'wifi', 'modem', 'router', 'technician', 'internet', 'connection', 'signal', 'loading', 'lag'] },
-  { id: 'verify', keywords: ['verify', 'verified', 'approved', 'pending', 'paid', 'paid already', 'received', 'confirm', 'nadawat'] },
+  { id: 'verify', keywords: ['verify', 'verified', 'approved', 'pending', 'paid', 'paid already', 'received', 'confirm', 'nadawat', 'nakabayad', 'nakabayad na', 'nakabayad nako', 'nakabayad na ko', 'nagbayad nako', 'nakapagbayad', 'nabayaran', 'bayad na'] },
   { id: 'pay', keywords: ['pay', 'gcash', 'how to pay', 'payment', 'qr', 'cash', 'collector', 'instapay', 'maya'] },
   { id: 'bill', keywords: ['bill', 'balance', 'due', 'howmuch', 'overdue', 'disconnect', 'disconnection', 'statement', 'amount'] },
   { id: 'plans', keywords: ['plan', 'plans', 'price', 'speed', 'mbps', 'package', 'upgrade', 'downgrade', 'promo', 'internet plans', 'pila ang plan', 'pila plan', 'tagpila ang plan', 'pila ang internet', 'magkano plan'] },
   { id: 'apply', keywords: ['apply', 'how to apply', 'application', 'new connection', 'install', 'installation', 'magpa install', 'magpainstall', 'pakabit', 'magpakabit', 'kabit', 'sign up', 'signup', 'subscribe', 'requirements', 'requirement'] },
   { id: 'coverage', keywords: ['coverage', 'check coverage', 'covered', 'service area', 'area', 'areas', 'available', 'availability', 'sakop', 'abot', 'location', 'lugar', 'dapit', 'mabini', 'pantukan', 'bongabong'] },
   { id: 'contact', keywords: ['contact', 'contact info', 'contact number', 'hotline', 'office', 'office hours', 'hours', 'open', 'oras', 'abri', 'sirado', 'phone', 'cellphone', 'landline'] },
-  { id: 'human', keywords: ['human', 'person', 'agent', 'talk', 'call', 'help', 'existing customer support'] },
+  { id: 'human', keywords: ['human', 'person', 'agent', 'talk', 'call', 'help', 'existing customer support', 'please check', 'pa check', 'pacheck', 'paki check', 'pakicheck', 'palihug check', 'check please'] },
   { id: 'thanks', keywords: ['thanks', 'thank you', 'okay thanks', 'sige salamat'] },
   { id: 'greet', keywords: ['hi', 'hello', 'hey', 'good morning', 'good afternoon', 'good evening', 'good eve', 'gud eve', 'gud evening', 'gud morning', 'gud am', 'gud pm', 'good am', 'good pm', 'gudmorning', 'gudeve', 'goodeve', 'goodmorning', 'goodmorningg', 'goodafternoon', 'goodevening', 'goodnoon', 'good noon', 'gud noon', 'gudnoon', 'gudafternoon', 'gudevening', 'gudam', 'gudpm', 'goodam', 'goodpm', 'gm', 'magandang umaga', 'magandang hapon', 'magandang gabi', 'maayong udto', 'evening', 'morning', 'afternoon', 'buntag', 'maayong buntag', 'maayong hapon', 'maayong gabii', 'maayong gabi', 'maayong adlaw', 'musta', 'kumusta'] },
 ]
@@ -68,7 +68,7 @@ const TOPICS: Topic[] = [
 // scoring, because these messages also say "internet" (repair) or "register" (link).
 const NEW_CONNECTION = [
   /\b(mag)?pa ?-?kabit\b|\bmagpapakabit\b|\bmagpapa ?install\b/,
-  /\b(mag)?pa ?-?(tau ?-?od|tawod|taod|taud|tauod|tau-od|kabit|install|instal|instol)\b/,
+  /\b(mag)?pa ?-?(tau ?-?od|tawod|taod|taud|tauod|tau-od|kabit|install|instal|instol|connect|konek|konekta)\b/,
   /\b(mag|mo|ma)?(tau ?-?od|tawod|taod|taud|tauod)\b/,
   /\bnew (internet|connection|client|customer|subscriber|account|installation)\b/,
   /\bbag ?-?o ?-?ng? (internet|connection|client|customer|account|subscriber)\b/,
@@ -110,15 +110,60 @@ function lev(a: string, b: string): number {
   return d[a.length][b.length]
 }
 
+// Text-speak people really send ("wla net", "pgbyad", "nko", "pls check").
+const SHORT: Record<string, string> = {
+  wla: 'wala', wlay: 'walay', nwla: 'nawala', nwala: 'nawala', hnay: 'hinay', kaau: 'kaayo', kau: 'kaayo', kaw: 'kaayo',
+  nko: 'nako', nmo: 'nimo', q: 'ko', aq: 'ako', ak: 'ako', pki: 'paki', pky: 'paki', plz: 'please', pls: 'please', pls2: 'please',
+  pwd: 'pwede', pde: 'pwede', pwde: 'pwede', pd: 'pwede', lng: 'lang', nlng: 'nalang', nmn: 'naman', d2: 'dinhi', dri: 'diri', dre: 'diri',
+  kng: 'kung', nganu: 'ngano', ngnu: 'ngano', bkt: 'bakit', bkit: 'bakit', asan: 'asa', nsaan: 'asa', nasaan: 'asa', san: 'asa',
+  kelan: 'kanusa', kailan: 'kanusa', kilan: 'kanusa', darating: 'moabot', dumating: 'moabot', parating: 'padulong',
+  pgbyad: 'pagbayad', byad: 'bayad', bayd: 'bayad', mgbyad: 'magbayad', nkbyad: 'nakabayad', nkabayad: 'nakabayad', nkbayad: 'nakabayad',
+  bayrn: 'bayran', bayrnan: 'bayronon', txt: 'text', msg: 'message', cp: 'cellphone', num: 'number', acct: 'account', acc: 'account',
+  inet: 'internet', intrnet: 'internet', internt: 'internet', conection: 'connection', koneksyon: 'connection', mdem: 'modem',
+  tnx: 'thanks', tnks: 'thanks', thnx: 'thanks', slmat: 'salamat', slamat: 'salamat', slmt: 'salamat', gdmorning: 'goodmorning',
+}
+
+// The consonants of a word: "pgbyad" and "pagbayad" are both "pgbyd".
+const skeleton = (w: string) => w.replace(/[aeiou]/g, '').replace(/(.)\1+/g, '$1')
+const PREFIXES = ['naka', 'nka', 'nag', 'mag', 'pag', 'ng', 'ga', 'na', 'ma', 'mo', 'pg']
+
+// Expand short forms, "putol2" -> "putol putol", "hellooo" -> "hello".
+export function expandShort(normalized: string): string {
+  return normalized
+    .split(' ')
+    .flatMap((t) => {
+      const w = t.replace(/([a-z])\1{2,}/g, '$1')
+      const dup = w.match(/^([a-z]{3,})2$/)
+      if (dup) return [dup[1], dup[1]]
+      return [SHORT[w] || w]
+    })
+    .join(' ')
+}
+
+// Synonym of a token, also when vowels are dropped ("hnay") or a verb prefix is added ("ngputol").
+function synonymOf(t: string): string | null {
+  if (SYNONYMS[t]) return SYNONYMS[t]
+  const sk = skeleton(t)
+  if (sk.length >= 3) {
+    for (const key of Object.keys(SYNONYMS)) if (key.length > t.length && skeleton(key) === sk) return SYNONYMS[key]
+  }
+  for (const p of PREFIXES) {
+    const rest = t.slice(p.length)
+    if (t.startsWith(p) && rest.length >= 4 && SYNONYMS[rest]) return SYNONYMS[rest]
+  }
+  return null
+}
+
 export function classify(input: string): Intent {
-  const text = normalize(input)
+  const text = expandShort(normalize(input))
   if (!text) return 'fallback'
   if (asksAboutApp(text)) return 'app'
   if (wantsNewConnection(text)) return 'apply'
   const toks: string[] = []
   for (const t of text.split(' ')) {
     toks.push(t)
-    if (SYNONYMS[t]) toks.push(SYNONYMS[t])
+    const syn = synonymOf(t)
+    if (syn) toks.push(syn)
   }
   let best: { id: Intent; score: number } | null = null
   for (const topic of TOPICS) {
@@ -129,6 +174,8 @@ export function classify(input: string): Intent {
       for (const tok of toks) {
         if (tok === k) { score += 1; break }
         if (k.length >= 5 && tok.length >= 5 && lev(tok, k) <= 1) { score += 1; break }
+        // vowels dropped: "instl" / "pymnt" / "tchnician"
+        if (k.length >= 5 && tok.length >= 3 && tok.length < k.length && skeleton(k).length >= 3 && skeleton(tok) === skeleton(k)) { score += 1; break }
       }
     }
     // greetings/thanks only win when nothing more specific was asked
@@ -140,8 +187,8 @@ export function classify(input: string): Intent {
 
 // Repair issue type, using the same labels as the mobile app's Report form.
 export function issueType(input: string): string {
-  const t = normalize(input)
-  if (/\b(slow|hinay|mahinay|bagal|lag|loading)\b/.test(t)) return 'Slow Internet'
+  const t = expandShort(normalize(input)).replace(/\b(ng|ga|nag|na)(putol|hinay)/g, '$2')
+  if (/\b(slow|hinay|mahinay|bagal|mabagal|lag|loading)\b/.test(t)) return 'Slow Internet'
   if (/\b(putol|naputol|intermittent|nawala-wala|on off|mawala)\b/.test(t)) return 'Intermittent Connection'
   if (/\b(wifi|wi-fi|password|ssid)\b/.test(t)) return 'Wi-Fi Problem'
   if (/\b(modem|router|onu|red light|pula|los|blinking)\b/.test(t)) return 'Router / ONU Problem'
