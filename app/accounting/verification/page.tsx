@@ -22,6 +22,7 @@ type Submission = {
   /** Parts of one receipt split over several bills share this; they are approved or rejected together. */
   group_id?: string | null;
   gcash_mobile?: string | null;
+  source?: string | null;
   bank_account_name?: string | null;
   bank_account_number?: string | null;
   amount_claimed: number | null;
@@ -770,6 +771,12 @@ export default function PaymentVerificationPage() {
                         )}
                       </dd>
                     </div>
+                    {s.source === "messenger" && (
+                      <div>
+                        <dt>Sent through</dt>
+                        <dd>Facebook Messenger (no app)</dd>
+                      </div>
+                    )}
                     {s.gcash_mobile && (
                       <div>
                         <dt>Paid from GCash</dt>

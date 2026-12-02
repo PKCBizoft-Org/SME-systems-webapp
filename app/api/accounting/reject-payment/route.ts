@@ -3,6 +3,7 @@ import { getCaller, hasTenantRole, isSessionVerified } from '@/lib/serverSecurit
 import { smtpConfigured } from '@/lib/mailer'
 import { sendRejectedEmail } from '@/lib/notifyEmail'
 import { textCustomer } from '@/lib/billingSms'
+import { tellMessengerPayment } from '@/lib/messenger/paymentNotice'
 
 const REJECT_REASONS = ['Wrong amount', 'Reference not found', 'Blurry receipt', 'Reference already used', 'Other']
 
@@ -49,6 +50,8 @@ export async function POST(request: NextRequest) {
     note?: string | null
   }
 
+  const messaged = await tellMessengerPayment(caller.admin, submissionId, 'rejected', { amount: result.amount, reason: result.reason || reason, note: result.note })
+
   let emailed = false
   if (result.customer_email && smtpConfigured()) {
     try {
@@ -79,5 +82,5 @@ export async function POST(request: NextRequest) {
       })) === 'sent'
     : false
 
-  return NextResponse.json({ ok: true, emailed, texted, kind: result.kind })
+  return NextResponse.json({ ok: true, emailed, texted, messaged, kind: result.kind })
 }

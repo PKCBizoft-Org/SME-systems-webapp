@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createHash, randomBytes, randomInt } from 'node:crypto'
-import { classify, detectLang, disconnectNote, extractCode, extractMobile, feeText, inCoverage, issueType, normalize, peso, say, type Intent, type Lang } from './brain'
+import { classify, detectLang, disconnectNote, extractAmount, extractCode, extractMobile, extractRef, feeText, inCoverage, issueType, normalize, peso, say, type Intent, type Lang } from './brain'
 import { normalizePhilippineMobile, sendSms, smsConfigured } from '@/lib/sms'
 
 // What the Messenger bot does with one customer message. Everything that touches
@@ -24,6 +24,11 @@ type Thread = {
   awaiting: string | null
   bot_paused_until: string | null
   last_customer_at: string | null
+  pay_proof_path?: string | null
+  pay_proof_hash?: string | null
+  pay_proof_at?: string | null
+  pay_ref?: string | null
+  after_link?: string | null
 }
 
 type Client = {
@@ -35,7 +40,67 @@ type Client = {
   disconnection_flag: boolean | null
 }
 
-export type Outcome = { reply: string | null; intent: string; quick?: string[] }
+export type Outcome = { reply: string | null; intent: string; quick?: string[]; image?: string | null }
+
+const PROOF_BUCKET = 'payment-proofs'
+const PROOF_FRESH_MS = 2 * 3600_000 // a receipt photo sent in the last 2 hours still counts
+
+// Total still open on the customer's bills (what the app calls the balance).
+async function openBalance(admin: SupabaseClient, clientId: string): Promise<number> {
+  const { data } = await admin.from('billing_balances').select('balance, closed').eq('client_id', clientId)
+  const open = (data || []).filter((b) => !b.closed && Number(b.balance) > 0)
+  return Math.round(open.reduce((s, b) => s + Number(b.balance), 0) * 100) / 100
+}
+
+// The language the customer has been writing in (for photos, which have no words).
+async function threadLang(admin: SupabaseClient, psid: string): Promise<Lang> {
+  const { data: recent } = await admin
+    .from('messenger_messages')
+    .select('body')
+    .eq('psid', psid)
+    .eq('direction', 'in')
+    .order('created_at', { ascending: false })
+    .limit(6)
+  const worded = (recent || []).map((r) => String(r.body || '')).find((b) => /[a-z]{2,}/i.test(b) && b !== '[attachment]')
+  return worded ? detectLang(worded) : 'ceb'
+}
+
+// "How to pay" with the balance and the business's GCash QR (sent as a picture).
+async function payStart(admin: SupabaseClient, thread: Thread, client: Client, lang: Lang, qr: string | null): Promise<Outcome> {
+  const balance = await openBalance(admin, client.id)
+  await admin.from('messenger_threads').update({ awaiting: 'pay_proof', after_link: null }).eq('psid', thread.psid)
+  return { reply: say('pay', lang, { amount: balance > 0 ? peso(balance) : undefined }), intent: 'pay', image: qr }
+}
+
+// Receipt + reference + amount -> a Pending payment in the Accounting queue.
+async function submitPayment(admin: SupabaseClient, thread: Thread, client: Client, amount: number, lang: Lang): Promise<Outcome> {
+  const update = (patch: Record<string, unknown>) => admin.from('messenger_threads').update(patch).eq('psid', thread.psid)
+  let path = thread.pay_proof_path || ''
+  if (!path || !thread.pay_ref) {
+    await update({ awaiting: 'pay_proof' })
+    return { reply: say('pay', lang, {}), intent: 'pay_missing_proof' }
+  }
+  // A photo sent before the account was linked sits under messenger/pending/: move it to the customer.
+  if (!path.startsWith(`messenger/${client.id}/`)) {
+    const moved = `messenger/${client.id}/${path.split('/').pop()}`
+    const { error } = await admin.storage.from(PROOF_BUCKET).move(path, moved)
+    if (error) throw error
+    path = moved
+  }
+  const { data, error } = await admin.rpc('messenger_submit_payment', {
+    p_client_id: client.id, p_amount: amount, p_reference_number: thread.pay_ref,
+    p_proof_path: path, p_proof_hash: thread.pay_proof_hash || null, p_psid: thread.psid,
+  })
+  if (error) {
+    await update({ awaiting: null, needs_staff: true })
+    return { reply: say('payFailed', lang, { detail: error.message.replace(/\.$/, '') }), intent: 'pay_failed' }
+  }
+  await update({ awaiting: null, pay_proof_path: null, pay_proof_hash: null, pay_proof_at: null, pay_ref: null })
+  return {
+    reply: say('payDone', lang, { name: client.customer_name, amount: peso(Number((data as { amount?: number })?.amount ?? amount)), ref: thread.pay_ref }),
+    intent: 'pay_submitted',
+  }
+}
 
 // Tap buttons offered after greetings and when the bot did not understand.
 const QUICK: Record<Lang, string[]> = {
@@ -112,7 +177,7 @@ export async function handleMessage(
 
   const { data: tenant } = await admin
     .from('tenants')
-    .select('name, hotline, coverage_text, office_hours, support_contacts, install_fee, install_fee_regular, coverage_keywords')
+    .select('name, hotline, coverage_text, office_hours, support_contacts, install_fee, install_fee_regular, coverage_keywords, gcash_qr_url')
     .eq('id', thread.tenant_id)
     .maybeSingle()
   const biz = (tenant?.name || 'PKC NetLink').trim()
@@ -122,6 +187,7 @@ export async function handleMessage(
   const contacts = (tenant?.support_contacts || '').trim() || hotline || (lang === 'ceb' ? 'I-message lang mi diri.' : 'Just message us here.')
   const fee = feeText(lang, tenant?.install_fee != null ? Number(tenant.install_fee) : null, tenant?.install_fee_regular != null ? Number(tenant.install_fee_regular) : null)
   const closedNote = officeClosed(tenant?.office_hours || null) ? say('afterHours', lang, { hours }) : ''
+  const qr = (tenant?.gcash_qr_url as string | null) || null
   const planListText = async () => {
     const { data: plans } = await admin
       .from('internet_plans')
@@ -233,6 +299,38 @@ export async function handleMessage(
     return { reply: say('ncAskName', lang), intent: 'numchange' }
   }
 
+  // ---- 0b. paying in Messenger: receipt photo -> reference number -> amount ----
+  if (thread.awaiting === 'pay_ref' || thread.awaiting === 'pay_amount' || thread.awaiting === 'pay_proof') {
+    const asked = classify(text)
+    if (asked === 'cancel') {
+      await update({ awaiting: null, pay_ref: null })
+      return { reply: say('cancelled', lang), intent: 'pay_cancelled', quick: QUICK[lang] }
+    }
+    // Words with no number and a clear other question: leave the payment steps.
+    const leave = !/\d/.test(text) && asked !== 'fallback' && asked !== 'pay'
+    if (!leave && thread.awaiting !== 'pay_proof') {
+      if (!client) {
+        await update({ awaiting: 'mobile', after_link: 'pay_ref' })
+        return { reply: say('payNeedLink', lang, { biz }), intent: 'pay_need_link' }
+      }
+      if (thread.awaiting === 'pay_ref') {
+        const ref = extractRef(text)
+        if (!ref) return { reply: say('payBadRef', lang), intent: 'pay_bad_ref' }
+        await update({ pay_ref: ref, awaiting: 'pay_amount' })
+        const balance = await openBalance(admin, client.id)
+        return {
+          reply: say('payAskAmount', lang, { amount: balance > 0 ? peso(balance) : undefined }),
+          intent: 'pay_ref',
+          quick: balance > 0 ? [String(balance)] : [],
+        }
+      }
+      const amount = extractAmount(text)
+      if (!amount) return { reply: say('payBadAmount', lang), intent: 'pay_bad_amount' }
+      return submitPayment(admin, thread, client, amount, lang)
+    }
+    if (leave) await update({ awaiting: null })
+  }
+
   // ---- 1. waiting for the SMS code -----------------------------------------
   const code = extractCode(text)
   if (thread.awaiting === 'code' && code) {
@@ -254,8 +352,22 @@ export async function handleMessage(
       client_id: thread.pending_client_id, linked_at: new Date().toISOString(), pending_client_id: null,
       link_code_hash: null, link_code_expires_at: null, link_attempts: 0, awaiting: null,
     })
-    const { data: linked } = await admin.from('clients').select('customer_name').eq('id', thread.pending_client_id).maybeSingle()
-    return { reply: say('linked', lang, { name: linked?.customer_name || fbName }), intent: 'linked', quick: QUICK[lang] }
+    const { data: linked } = await admin
+      .from('clients')
+      .select('id, user_id, customer_name, plan_name, mobile_number, disconnection_flag')
+      .eq('id', thread.pending_client_id)
+      .maybeSingle()
+    const linkedReply = say('linked', lang, { name: linked?.customer_name || fbName })
+    // They were paying when we asked them to link: carry on with the payment.
+    if (linked && thread.after_link === 'pay_ref' && thread.pay_proof_path) {
+      await update({ awaiting: 'pay_ref', after_link: null })
+      return { reply: `${linkedReply}\n\n${say('payProofSaved', lang)}`, intent: 'linked' }
+    }
+    if (linked && (thread.after_link === 'pay' || thread.after_link === 'pay_ref')) {
+      const next = await payStart(admin, thread, linked as Client, lang, qr)
+      return { ...next, reply: `${linkedReply}\n\n${next.reply}`, intent: 'linked' }
+    }
+    return { reply: linkedReply, intent: 'linked', quick: QUICK[lang] }
   }
 
   // ---- 2. a mobile number while not linked: send a code --------------------
@@ -309,8 +421,21 @@ export async function handleMessage(
       return { reply: say('cancelled', lang), intent, quick: QUICK[lang] }
     case 'greet':
       return { reply: say(intent, lang, { name }), intent, quick: QUICK[lang] }
+    case 'pay': {
+      if (!client) {
+        await update({ awaiting: 'mobile', after_link: 'pay' })
+        return { reply: say('payNeedLink', lang, { biz }), intent }
+      }
+      // They already sent the receipt photo: go straight to the reference number.
+      if (thread.pay_proof_path && thread.pay_proof_at && Date.now() - new Date(thread.pay_proof_at).getTime() < PROOF_FRESH_MS) {
+        await update({ awaiting: 'pay_ref' })
+        return { reply: say('payProofSaved', lang), intent: 'pay_proof_known' }
+      }
+      return payStart(admin, thread, client, lang, qr)
+    }
+    case 'app':
+      return { reply: say('app', lang), intent }
     case 'thanks':
-    case 'pay':
     case 'verify':
       return { reply: say(intent, lang, { name }), intent }
     case 'status':
@@ -341,6 +466,53 @@ export async function handleMessage(
       await update({ needs_staff: true })
       return { reply: say('fallback', lang) + closedNote, intent: 'fallback', quick: QUICK[lang] }
   }
+}
+
+// A photo from the customer. Kept as a possible payment receipt (private bucket,
+// same one the app uses); if they are in the middle of paying, it moves them on.
+export async function handleImage(admin: SupabaseClient, thread: Thread, url: string): Promise<Outcome> {
+  const lang = await threadLang(admin, thread.psid)
+  const update = (patch: Record<string, unknown>) => admin.from('messenger_threads').update(patch).eq('psid', thread.psid)
+  const { data: tenant } = await admin.from('tenants').select('name').eq('id', thread.tenant_id).maybeSingle()
+  const biz = (tenant?.name || 'PKC NetLink').trim()
+
+  let saved = false
+  try {
+    const res = await fetch(url, { cache: 'no-store' })
+    const type = res.headers.get('content-type') || ''
+    const buf = res.ok && type.startsWith('image/') ? Buffer.from(await res.arrayBuffer()) : null
+    if (buf && buf.length > 0 && buf.length <= 8 * 1024 * 1024) {
+      const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : 'jpg'
+      const file = `${Date.now()}-${randomBytes(4).toString('hex')}.${ext}`
+      const path = thread.client_id ? `messenger/${thread.client_id}/${file}` : `messenger/pending/${thread.psid}/${file}`
+      const { error } = await admin.storage.from(PROOF_BUCKET).upload(path, buf, { contentType: type, upsert: false })
+      if (!error) {
+        await update({
+          pay_proof_path: path,
+          pay_proof_hash: createHash('sha256').update(buf).digest('hex'),
+          pay_proof_at: new Date().toISOString(),
+        })
+        saved = true
+      } else {
+        console.error('Messenger receipt upload failed:', error.message)
+      }
+    }
+  } catch (err) {
+    console.error('Messenger receipt download failed:', err instanceof Error ? err.message : err)
+  }
+
+  const paying = thread.awaiting === 'pay_proof' || thread.after_link === 'pay'
+  if (saved && paying) {
+    if (!thread.client_id) {
+      await update({ awaiting: 'mobile', after_link: 'pay_ref' })
+      return { reply: say('payProofUnlinked', lang, { biz }), intent: 'pay_proof_unlinked' }
+    }
+    await update({ awaiting: 'pay_ref' })
+    return { reply: say('payProofSaved', lang), intent: 'pay_proof' }
+  }
+  // Not mid-payment: staff take a look; if it is a receipt, "pay" picks it up.
+  await update({ needs_staff: true })
+  return { reply: say('attachment', lang), intent: 'attachment' }
 }
 
 async function sendLinkCode(

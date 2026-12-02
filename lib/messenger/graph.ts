@@ -53,6 +53,15 @@ export async function sendText(psid: string, text: string, quick: string[] = [])
   await post({ recipient: { id: psid }, messaging_type: 'RESPONSE', message })
 }
 
+// A picture by public URL (the GCash QR). Messenger shows it inline and lets them save it.
+export async function sendImage(psid: string, url: string) {
+  await post({
+    recipient: { id: psid },
+    messaging_type: 'RESPONSE',
+    message: { attachment: { type: 'image', payload: { url, is_reusable: true } } },
+  })
+}
+
 // A follow-up the customer did not just ask for (survey date, result, number updated).
 // Inside 24 hours of their last message it is a normal message; after that Meta only
 // allows it with the ACCOUNT_UPDATE tag (application or account status changes).

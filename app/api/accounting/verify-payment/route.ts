@@ -3,6 +3,7 @@ import { getCaller, hasTenantRole, isSessionVerified, verifySecondaryPassword } 
 import { smtpConfigured } from '@/lib/mailer'
 import { sendApprovedEmail } from '@/lib/notifyEmail'
 import { billingSmsText, sendBillingSmsOnce, smsTargetForClient } from '@/lib/billingSms'
+import { tellMessengerPayment } from '@/lib/messenger/paymentNotice'
 
 // Payments at or above this amount need the accountant's secondary password again.
 const SECONDARY_THRESHOLD = Number(process.env.APPROVAL_SECONDARY_THRESHOLD || 1500)
@@ -73,6 +74,9 @@ export async function POST(request: NextRequest) {
     reference?: string
   }
 
+  // Paid through the Messenger bot: tell them in the same chat too.
+  const messaged = await tellMessengerPayment(caller.admin, submissionId, 'verified', { amount: result.amount, receipt: result.receipt_number })
+
   // The payment is already recorded; a failed email must never undo that.
   let emailed = false
   if (result.customer_email && smtpConfigured()) {
@@ -118,5 +122,5 @@ export async function POST(request: NextRequest) {
     console.error('Approval SMS failed:', err)
   }
 
-  return NextResponse.json({ ok: true, result, emailed, texted })
+  return NextResponse.json({ ok: true, result, emailed, texted, messaged })
 }

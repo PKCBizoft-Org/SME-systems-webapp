@@ -115,3 +115,38 @@ test('lead update texts fill cleanly', () => {
     }
   assert.ok(say('updSurvey', 'en', { name: 'Ana', when: ' for Fri, Dec 5', tech: ' (Ben)' }, () => 0).includes('scheduled for Fri, Dec 5. Our technician (Ben)'))
 })
+
+test('greetings written as one word (live chat 2026-12-03)', () => {
+  for (const m of ['goodmorning', 'Goodmorning po', 'gm', 'Good afternoon', 'goodevening', 'magandang umaga po', 'maayong udto'])
+    assert.equal(classify(m), 'greet', m)
+  assert.equal(classify('ga putol akong internet'), 'repair')
+})
+
+test('app questions are not new connections', () => {
+  for (const m of ['asa inyung app? wala pako naka install', 'where can i download the app', 'unsaon pag download sa app', 'wala pa ko app'])
+    assert.equal(classify(m), 'app', m)
+  assert.equal(classify('pa install ko internet'), 'apply')
+  assert.equal(classify('mag bayad ko'), 'pay')
+  assert.equal(classify('mobayad'), 'pay')
+})
+
+test('reference number and amount', async () => {
+  const { extractRef, extractAmount } = await import('./brain.ts')
+  assert.equal(extractRef('1234 567 890123'), '1234567890123')
+  assert.equal(extractRef('Ref No. 9012 345 678901'), '9012345678901')
+  assert.equal(extractRef('750'), null)
+  assert.equal(extractRef('hello there'), null)
+  assert.equal(extractAmount('750'), 750)
+  assert.equal(extractAmount('₱1,000.50'), 1000.5)
+  assert.equal(extractAmount('1000 pesos'), 1000)
+  assert.equal(extractAmount('wala'), null)
+})
+
+test('pay texts', () => {
+  const p = say('pay', 'en', { amount: '₱750' }, () => 0)
+  assert.ok(p.includes('Your balance right now: ₱750.'), p)
+  assert.ok(!say('pay', 'ceb', {}, () => 0).includes('balance'))
+  for (const k of ['payNeedLink', 'payProofSaved', 'payProofUnlinked', 'payBadRef', 'payAskAmount', 'payBadAmount', 'payDone', 'payFailed', 'payVerified', 'payRejected', 'app'])
+    for (const l of ['ceb', 'en'] as const)
+      assert.ok(!say(k, l, { name: 'Ana', biz: 'PKC', amount: '₱1', ref: '123', receipt: 'R', detail: ' x' }, () => 0).includes('{'), k)
+})

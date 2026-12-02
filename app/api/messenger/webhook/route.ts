@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { adminClient } from '@/lib/serverSecurity'
-import { messengerConfigured, profileFirstName, sendText, sendTyping, validSignature } from '@/lib/messenger/graph'
-import { getThread, handleMessage, isPaused, PAUSE_HOURS } from '@/lib/messenger/handle'
+import { messengerConfigured, profileFirstName, sendImage, sendText, sendTyping, validSignature } from '@/lib/messenger/graph'
+import { getThread, handleImage, handleMessage, isPaused, PAUSE_HOURS } from '@/lib/messenger/handle'
 import { say, detectLang } from '@/lib/messenger/brain'
 
 // Facebook Page / Messenger webhook. No AI: the bot answers from fixed, human-written
@@ -11,7 +11,14 @@ import { say, detectLang } from '@/lib/messenger/brain'
 type MessagingEvent = {
   sender?: { id?: string }
   recipient?: { id?: string }
-  message?: { mid?: string; text?: string; is_echo?: boolean; app_id?: number | string; attachments?: unknown[] }
+  message?: {
+    mid?: string
+    text?: string
+    is_echo?: boolean
+    app_id?: number | string
+    sticker_id?: number | string
+    attachments?: { type?: string; payload?: { url?: string; sticker_id?: number | string } }[]
+  }
   postback?: { title?: string; payload?: string }
 }
 
@@ -103,8 +110,20 @@ async function handleEvent(admin: NonNullable<ReturnType<typeof adminClient>>, t
   let reply: string | null
   let intent: string
   let quick: string[] = []
-  if (!text) {
-    // photo/sticker/voice: often a payment receipt; point them to the app and let staff look
+  let image: string | null | undefined
+  const photo = msg?.attachments?.find((a) => a?.type === 'image' && a.payload?.url && !a.payload?.sticker_id)
+  if (!text && photo && !msg?.sticker_id) {
+    // A photo: often a payment receipt. Saved, and used if they are paying.
+    try {
+      ;({ reply, intent } = await handleImage(admin, thread, photo.payload!.url!))
+    } catch (err) {
+      console.error('Messenger photo error:', err instanceof Error ? err.message : err)
+      await admin.from('messenger_threads').update({ needs_staff: true }).eq('psid', psid)
+      reply = say('attachment', 'ceb', {})
+      intent = 'attachment'
+    }
+  } else if (!text) {
+    // sticker / voice / file: let staff look
     await admin.from('messenger_threads').update({ needs_staff: true }).eq('psid', psid)
     reply = say('attachment', 'ceb', {})
     intent = 'attachment'
@@ -112,7 +131,7 @@ async function handleEvent(admin: NonNullable<ReturnType<typeof adminClient>>, t
     await sendTyping(psid)
     try {
       const fbName = thread.client_id ? null : await profileFirstName(psid)
-      ;({ reply, intent, quick = [] } = await handleMessage(admin, thread, text, fbName))
+      ;({ reply, intent, quick = [], image } = await handleMessage(admin, thread, text, fbName))
     } catch (err) {
       console.error('Messenger bot error:', err instanceof Error ? err.message : err)
       await admin.from('messenger_threads').update({ needs_staff: true }).eq('psid', psid)
@@ -123,8 +142,10 @@ async function handleEvent(admin: NonNullable<ReturnType<typeof adminClient>>, t
   if (!reply) return
   // A short pause feels more like a person typing.
   await new Promise((r) => setTimeout(r, Math.min(600 + reply.length * 8, 2000)))
-  await sendText(psid, reply, quick)
+  await sendText(psid, reply, image ? [] : quick)
   await admin.from('messenger_messages').insert({ psid, direction: 'out', body: reply, intent })
+  // The GCash QR goes right after the "how to pay" text.
+  if (image) await sendImage(psid, image).catch((err) => console.error('Messenger QR send failed:', err instanceof Error ? err.message : err))
   // Keep what the bot made of the customer's message, for the Teach the bot list.
   const inId = inRow?.[0]?.id
   if (inId) await admin.from('messenger_messages').update({ intent }).eq('id', inId)

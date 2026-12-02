@@ -8,7 +8,7 @@ export type Lang = 'ceb' | 'en'
 export type Intent =
   | 'greet' | 'thanks' | 'bill' | 'plans' | 'pay' | 'verify'
   | 'repair' | 'human' | 'link' | 'unlink' | 'fallback'
-  | 'coverage' | 'contact' | 'apply' | 'numchange' | 'cancel' | 'status'
+  | 'coverage' | 'contact' | 'apply' | 'numchange' | 'cancel' | 'status' | 'app'
 
 export function normalize(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -61,7 +61,7 @@ const TOPICS: Topic[] = [
   { id: 'contact', keywords: ['contact', 'contact info', 'contact number', 'hotline', 'office', 'office hours', 'hours', 'open', 'oras', 'abri', 'sirado', 'phone', 'cellphone', 'landline'] },
   { id: 'human', keywords: ['human', 'person', 'agent', 'talk', 'call', 'help', 'existing customer support'] },
   { id: 'thanks', keywords: ['thanks', 'thank you', 'okay thanks', 'sige salamat'] },
-  { id: 'greet', keywords: ['hi', 'hello', 'hey', 'good morning', 'good afternoon', 'good evening', 'good eve', 'gud eve', 'gud evening', 'gud morning', 'gud am', 'gud pm', 'good am', 'good pm', 'gudmorning', 'gudeve', 'goodeve', 'evening', 'morning', 'afternoon', 'maayong buntag', 'maayong hapon', 'maayong gabii', 'maayong gabi', 'maayong adlaw', 'musta', 'kumusta'] },
+  { id: 'greet', keywords: ['hi', 'hello', 'hey', 'good morning', 'good afternoon', 'good evening', 'good eve', 'gud eve', 'gud evening', 'gud morning', 'gud am', 'gud pm', 'good am', 'good pm', 'gudmorning', 'gudeve', 'goodeve', 'goodmorning', 'goodmorningg', 'goodafternoon', 'goodevening', 'goodnoon', 'good noon', 'gud noon', 'gudnoon', 'gudafternoon', 'gudevening', 'gudam', 'gudpm', 'goodam', 'goodpm', 'gm', 'magandang umaga', 'magandang hapon', 'magandang gabi', 'maayong udto', 'evening', 'morning', 'afternoon', 'buntag', 'maayong buntag', 'maayong hapon', 'maayong gabii', 'maayong gabi', 'maayong adlaw', 'musta', 'kumusta'] },
 ]
 
 // "I want internet installed" in the ways people really type it. Checked before
@@ -81,6 +81,14 @@ const NEW_CONNECTION = [
 export function wantsNewConnection(input: string): boolean {
   const t = normalize(input)
   return NEW_CONNECTION.some((re) => re.test(t))
+}
+
+// "Where is your app?", "wala pa ko naka-install sa app", "download app": about the
+// phone app, not a new internet connection (they also say "install").
+export function asksAboutApp(input: string): boolean {
+  const t = normalize(input)
+  if (!/\b(app|apps|application nga app|apk|playstore|play store)\b/.test(t)) return false
+  return /\b(asa|where|download|i-download|idownload|install|i-install|naka ?-?install|nainstall|wala|unsaon|paano|link|kuha|get|dili|cant|can t|wala pa)\b/.test(t)
 }
 
 // Does the address name one of the places the business covers (town or barangay)?
@@ -105,6 +113,7 @@ function lev(a: string, b: string): number {
 export function classify(input: string): Intent {
   const text = normalize(input)
   if (!text) return 'fallback'
+  if (asksAboutApp(text)) return 'app'
   if (wantsNewConnection(text)) return 'apply'
   const toks: string[] = []
   for (const t of text.split(' ')) {
@@ -146,6 +155,22 @@ export function extractMobile(input: string): string | null {
   return '63' + m[0].slice(-10)
 }
 
+// GCash / InstaPay reference: 8-20 digits or letters, spaces and dashes ignored.
+export function extractRef(input: string): string | null {
+  const m = input.toUpperCase().replace(/(REF(ERENCE)?\.?\s*(NO\.?|NUMBER|#)?\s*:?)/g, ' ').match(/[A-Z0-9][A-Z0-9 -]{6,30}[A-Z0-9]/)
+  if (!m) return null
+  const ref = m[0].replace(/[\s-]/g, '')
+  return ref.length >= 8 && ref.length <= 20 && /\d{6}/.test(ref) ? ref : null
+}
+
+// "750", "₱1,000", "1000.50 pesos" -> number; null if none or not a sane amount.
+export function extractAmount(input: string): number | null {
+  const m = input.replace(/,/g, '').match(/(\d{1,6})(\.\d{1,2})?/)
+  if (!m) return null
+  const n = Number(m[0])
+  return Number.isFinite(n) && n > 0 && n <= 100000 ? Math.round(n * 100) / 100 : null
+}
+
 export function extractCode(input: string): string | null {
   const m = input.trim().match(/^\D*(\d{6})\D*$/)
   return m ? m[1] : null
@@ -173,6 +198,8 @@ export type Vars = {
   tech?: string
   fee?: string
   note?: string
+  ref?: string
+  receipt?: string
   regular?: string
 }
 
@@ -300,8 +327,8 @@ const R: Record<string, Lines> = {
     en: ['✅ Your last repair ({issue}) was finished on {when}. Still having trouble? Just tell me.'],
   },
   attachment: {
-    ceb: ['Salamat sa picture! 📷 Kung resibo kini sa bayad, palihug i-upload sa PKC app (Payment) para ma-verify sa Accounting. Kung lain, tan-awon ni sa among staff. 🙏'],
-    en: ['Thanks for the photo! 📷 If it’s a payment receipt, please upload it in the PKC app (Payment) so Accounting can verify it. Otherwise, our staff will take a look. 🙏'],
+    ceb: ['Salamat! 📷 Tan-awon ni sa among staff. Kung resibo kini sa bayad, i-type ang "mobayad" para ma-record nako. 🙏'],
+    en: ['Thanks! 📷 Our staff will take a look. If it’s a payment receipt, type "pay" and I’ll record it. 🙏'],
   },
   leadStart: {
     ceb: ['Salamat sa pag-interes sa {biz}! 😊{feeLine}\nPara ma-check kung ma-installan ang inyong lugar, unsa imong active nga contact number? (pananglitan: 09171234567)\n(I-type ang "cancel" kung dili na.)'],
@@ -343,8 +370,53 @@ const R: Record<string, Lines> = {
   },
   planLine: { ceb: ['Naka-{plan} plan ka karon. '], en: ['You’re currently on the {plan} plan. '] },
   pay: {
-    ceb: ['Duha ka paagi sa pagbayad: 1️⃣ GCash diha sa PKC app — ablihi ang Payment, i-scan ang QR, dayon i-upload ang resibo ug reference number. 2️⃣ Cash sa among collector (hatagan ka og resibo). 😊'],
-    en: ['There are two ways to pay: 1️⃣ GCash in the PKC app — open Payment, scan the QR, then upload the receipt and reference number. 2️⃣ Cash to our collector (you’ll get a receipt). 😊'],
+    ceb: ['Pwede ka mobayad diri mismo bisan wala kay app! 😊{balanceLine}\n1️⃣ GCash: i-scan o i-save ang QR sa ubos, dayon bayri sa GCash.\n2️⃣ Human mabayad, i-send diri ang screenshot sa resibo — pangutan-on dayon tika sa reference number ug kantidad.\nPwede pud: cash sa among collector, o sa PKC app (Payment).'],
+    en: ['You can pay right here, even without the app! 😊{balanceLine}\n1️⃣ GCash: scan or save the QR below and pay in GCash.\n2️⃣ After paying, send the receipt screenshot here — I’ll ask for the reference number and amount.\nAlso possible: cash to our collector, or in the PKC app (Payment).'],
+  },
+  balanceLine: { ceb: ['\n💳 Imong balance karon: {amount}.'], en: ['\n💳 Your balance right now: {amount}.'] },
+  payNeedLink: {
+    ceb: ['Sige! 😊 Para makita nako imong balance ug ma-record imong bayad, i-link sa nato imong account. Unsa imong mobile number nga naka-register sa {biz}?'],
+    en: ['Sure! 😊 So I can see your balance and record your payment, let’s link your account first. What mobile number is registered with {biz}?'],
+  },
+  payProofSaved: {
+    ceb: ['Nadawat ang resibo! 📷 Unsa ang reference number? (makita sa ubos sa GCash receipt, pananglitan: 1234 567 890123)'],
+    en: ['Receipt received! 📷 What’s the reference number? (at the bottom of the GCash receipt, e.g. 1234 567 890123)'],
+  },
+  payProofUnlinked: {
+    ceb: ['Nadawat ang picture! 📷 Para ma-record ang bayad sa saktong account, unsa imong mobile number nga naka-register sa {biz}?'],
+    en: ['Got the picture! 📷 To record the payment on the right account, what mobile number is registered with {biz}?'],
+  },
+  payBadRef: {
+    ceb: ['Murag dili kana reference number. 🤔 I-type ang numero sa ubos sa resibo (pananglitan: 1234 567 890123).'],
+    en: ['That doesn’t look like a reference number. 🤔 Type the number at the bottom of the receipt (e.g. 1234 567 890123).'],
+  },
+  payAskAmount: {
+    ceb: ['Salamat! Pila imong gibayad?{balanceLine}'],
+    en: ['Thanks! How much did you pay?{balanceLine}'],
+  },
+  payBadAmount: {
+    ceb: ['I-type lang ang kantidad nga numero, pananglitan: 750'],
+    en: ['Just type the amount as a number, e.g. 750'],
+  },
+  payDone: {
+    ceb: ['✅ Nadawat na, {name}! Imong bayad nga {amount} (ref {ref}) gi-check na sa among Accounting. Makadawat ka og text ug message diri inig ma-approve. 🙏'],
+    en: ['✅ Got it, {name}! Your {amount} payment (ref {ref}) is now with our Accounting. You’ll get a text and a message here once it’s approved. 🙏'],
+  },
+  payFailed: {
+    ceb: ['Pasensya, dili nako ma-record: {detail} 😅 I-pass nako ni sa among staff.'],
+    en: ['Sorry, I couldn’t record it: {detail} 😅 I’m passing this to our staff.'],
+  },
+  payVerified: {
+    ceb: ['✅ Na-approve na imong bayad nga {amount}, {name}! Resibo: {receipt}. Salamat! 🙏'],
+    en: ['✅ Your {amount} payment is approved, {name}! Receipt: {receipt}. Thank you! 🙏'],
+  },
+  payRejected: {
+    ceb: ['Pasensya, {name} — wala ma-approve imong bayad nga {amount}{detail}. Pwede nimo i-send pag-usab ang saktong resibo diri. 🙏'],
+    en: ['Sorry, {name} — your {amount} payment was not approved{detail}. You can send the correct receipt here again. 🙏'],
+  },
+  app: {
+    ceb: ['📲 I-download ang PKC app diri: https://bizoftph.com/download (Android). Didto makita nimo imong bill, bayad, ug report sa problema.\nPero dili kinahanglan ang app para mobayad — pwede ka mobayad diri sa Messenger. I-type lang ang "mobayad". 😊'],
+    en: ['📲 Download the PKC app here: https://bizoftph.com/download (Android). It shows your bills, payments and repair reports.\nYou don’t need the app to pay, though — you can pay right here in Messenger. Just type "pay". 😊'],
   },
   verify: {
     ceb: ['Ang mga bayad kay gi-check sa among Accounting. Kung naka-submit na ka, hulat lang gamay — makadawat ka og text kung na-approve na. 🙏', 'Gi-verify pa sa Accounting ang mga bayad. Mag-text mi dayon kung na-approve na. Salamat sa pasensya! 🙏'],
@@ -393,6 +465,7 @@ export function say(key: keyof typeof R | string, lang: Lang, v: Vars = {}, rnd:
   const vars: Vars & Record<string, unknown> = { ...v, name: v.name ? firstName(v.name) : '' }
   if (key === 'plans') vars.planLine = v.plan ? fill(R.planLine[lang][0], v) : ''
   vars.feeLine = v.fee ? fill(R.feeLine[lang][0], v) : ''
+  vars.balanceLine = v.amount ? fill(R.balanceLine[lang][0], v) : ''
   if (key === 'human') vars.hotlineLine = v.hotline ? fill(R.hotlineLine[lang][0], v) : ''
   if (key === 'bill') {
     vars.due = v.due ? fill(R.billDue[lang][0], v) : ''
