@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getCaller, isSessionVerified, type Caller } from '@/lib/serverSecurity'
-import { sendText } from '@/lib/messenger/graph'
+import { sendUpdate } from '@/lib/messenger/graph'
 
 // "I changed my number" requests from the Messenger bot. Staff (admin or accounting)
 // check the person is really the customer (e.g. call the new number), change the
@@ -97,9 +97,10 @@ export async function POST(request: NextRequest) {
       : `Sorry, we couldn't confirm your number change${note ? ` (${note})` : ''}. Please call ${tenant?.hotline || 'our office'}${tenant?.office_hours ? ` (${tenant.office_hours})` : ''} so we can help.`
   let messaged = true
   try {
-    await sendText(row.psid, text)
+    const { data: thread } = await caller.admin.from('messenger_threads').select('last_customer_at').eq('psid', row.psid).maybeSingle()
+    await sendUpdate(row.psid, text, thread?.last_customer_at || null)
   } catch (err) {
-    // Outside Messenger's 24-hour window Meta refuses; staff can call instead.
+    // Meta can still refuse (e.g. the person blocked the Page); staff can call instead.
     console.error('Number request Messenger reply failed:', err instanceof Error ? err.message : err)
     messaged = false
   }

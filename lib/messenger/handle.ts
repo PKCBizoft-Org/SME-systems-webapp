@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createHash, randomBytes, randomInt } from 'node:crypto'
-import { classify, detectLang, disconnectNote, extractCode, extractMobile, feeText, issueType, normalize, peso, say, type Intent, type Lang } from './brain'
+import { classify, detectLang, disconnectNote, extractCode, extractMobile, feeText, inCoverage, issueType, normalize, peso, say, type Intent, type Lang } from './brain'
 import { normalizePhilippineMobile, sendSms, smsConfigured } from '@/lib/sms'
 
 // What the Messenger bot does with one customer message. Everything that touches
@@ -112,7 +112,7 @@ export async function handleMessage(
 
   const { data: tenant } = await admin
     .from('tenants')
-    .select('name, hotline, coverage_text, office_hours, support_contacts, install_fee, install_fee_regular')
+    .select('name, hotline, coverage_text, office_hours, support_contacts, install_fee, install_fee_regular, coverage_keywords')
     .eq('id', thread.tenant_id)
     .maybeSingle()
   const biz = (tenant?.name || 'PKC NetLink').trim()
@@ -170,11 +170,13 @@ export async function handleMessage(
     }
     if (thread.awaiting === 'ld_address') {
       const address = text.trim().slice(0, 200)
+      const covered = inCoverage(address, (tenant?.coverage_keywords as string[] | null) || [])
       const { data: done } = await admin.from('messenger_leads')
-        .update({ address, status: 'new', updated_at: new Date().toISOString() })
+        .update({ address, status: 'new', outside_coverage: covered === false, lang, updated_at: new Date().toISOString() })
         .eq('id', lead.id).select('mobile').maybeSingle()
       await update({ awaiting: null, needs_staff: true })
-      return { reply: say('leadSurvey', lang, { name: lead.full_name || fbName, mobile: localMobile(done?.mobile) }) + closedNote, intent: 'lead_sent' }
+      const vars = { name: lead.full_name || fbName, mobile: localMobile(done?.mobile), coverage: coverage || '' }
+      return { reply: say(covered === false && coverage ? 'leadOutside' : 'leadSurvey', lang, vars) + closedNote, intent: 'lead_sent' }
     }
     // ld_mobile (and older drafts still on ld_name / ld_plan): get an active number first.
     const leadMobile = extractMobile(text)

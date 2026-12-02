@@ -89,3 +89,29 @@ test('install fee line and promo', async () => {
   assert.ok(plans.includes('₱750/month\n🔧 Installation fee: ₱250\nIf you want'), plans)
   assert.ok(say('leadSurvey', 'en', { name: 'Paul Kent', mobile: '09171234567' }, () => 0).includes('technician will contact you at 09171234567 to survey'))
 })
+
+test('coverage keywords (town or barangay, typo-tolerant)', async () => {
+  const { inCoverage } = await import('./brain.ts')
+  const keys = ['mabini', 'bongabong']
+  assert.equal(inCoverage('Purok 3, Cuambog, Mabini', keys), true)
+  assert.equal(inCoverage('purok 5 bongabong pantukan', keys), true)
+  assert.equal(inCoverage('Prk 2 Mabinii DDO', keys), true)
+  assert.equal(inCoverage('Tagum City', keys), false)
+  assert.equal(inCoverage('anywhere', []), null)
+})
+
+test('Tagalog / Taglish', () => {
+  assert.equal(classify('walang internet po'), 'repair')
+  assert.equal(classify('magkano ang bayarin ko'), 'bill')
+  assert.equal(classify('magpapakabit po ako'), 'apply')
+  assert.equal(classify('pakabit ng wifi'), 'apply')
+})
+
+test('lead update texts fill cleanly', () => {
+  for (const k of ['updSurvey', 'updCanInstall', 'updNotCovered', 'updInstalled', 'leadOutside'])
+    for (const l of ['ceb', 'en'] as const) {
+      const t = say(k, l, { name: 'Ana Cruz', biz: 'PKC NetLink', when: ' for Fri, Dec 5', tech: ' (Ben)', mobile: '0917', coverage: 'Mabini' }, () => 0)
+      assert.ok(!t.includes('{'), `${k}/${l}: ${t}`)
+    }
+  assert.ok(say('updSurvey', 'en', { name: 'Ana', when: ' for Fri, Dec 5', tech: ' (Ben)' }, () => 0).includes('scheduled for Fri, Dec 5. Our technician (Ben)'))
+})

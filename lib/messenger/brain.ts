@@ -39,7 +39,9 @@ const SYNONYMS: Record<string, string> = {
   konek: 'connection', koneksyon: 'connection', signal: 'internet', net: 'internet', wifi: 'wifi',
   guba: 'broken', naguba: 'broken', sira: 'broken', putol: 'intermittent', naputol: 'intermittent',
   tabang: 'help', tawo: 'human', tao: 'human', staff: 'human',
-  salamat: 'thanks', thank: 'thanks', ty: 'thanks', tnx: 'thanks', thx: 'thanks',
+  // Tagalog / Taglish
+  walang: 'no', wlang: 'no', mabagal: 'slow', nasira: 'broken', bayarin: 'bill', singil: 'bill', babayaran: 'bill',
+  magbabayad: 'pay', nawalan: 'no', paano: 'how', pano: 'how', salamat: 'thanks', thank: 'thanks', ty: 'thanks', tnx: 'thanks', thx: 'thanks',
 }
 
 type Topic = { id: Intent; keywords: string[] }
@@ -65,6 +67,7 @@ const TOPICS: Topic[] = [
 // "I want internet installed" in the ways people really type it. Checked before
 // scoring, because these messages also say "internet" (repair) or "register" (link).
 const NEW_CONNECTION = [
+  /\b(mag)?pa ?-?kabit\b|\bmagpapakabit\b|\bmagpapa ?install\b/,
   /\b(mag)?pa ?-?(tau ?-?od|tawod|taod|taud|tauod|tau-od|kabit|install|instal|instol)\b/,
   /\b(mag|mo|ma)?(tau ?-?od|tawod|taod|taud|tauod)\b/,
   /\bnew (internet|connection|client|customer|subscriber|account|installation)\b/,
@@ -78,6 +81,16 @@ const NEW_CONNECTION = [
 export function wantsNewConnection(input: string): boolean {
   const t = normalize(input)
   return NEW_CONNECTION.some((re) => re.test(t))
+}
+
+// Does the address name one of the places the business covers (town or barangay)?
+// null = the business set no keywords, so there is nothing to check.
+export function inCoverage(address: string, keywords: string[]): boolean | null {
+  const keys = keywords.map(normalize).filter(Boolean)
+  if (!keys.length) return null
+  const text = normalize(address)
+  const toks = text.split(' ')
+  return keys.some((k) => (k.includes(' ') ? text.includes(k) : toks.some((t) => t === k || (k.length >= 5 && t.length >= 5 && lev(t, k) <= 1))))
 }
 
 function lev(a: string, b: string): number {
@@ -159,6 +172,7 @@ export type Vars = {
   when?: string
   tech?: string
   fee?: string
+  note?: string
   regular?: string
 }
 
@@ -302,6 +316,26 @@ const R: Record<string, Lines> = {
   leadSurvey: {
     ceb: ['Salamat, {name}! ✅ Nadawat na. Kontakon ka sa among technician sa {mobile} para ma-survey ang area ug ma-check kung ma-installan. 🙏\nGusto makita ang mga plan? I-type lang ang "plans".'],
     en: ['Thank you, {name}! ✅ Got it. Our technician will contact you at {mobile} to survey the area and check if we can install there. 🙏\nWant to see our plans? Just type "plans".'],
+  },
+  leadOutside: {
+    ceb: ['Salamat, {name}! ✅ Nadawat na. Murag wala pa sa among listahan ang inyong lugar ({coverage}), pero i-check gihapon sa among staff ug kontakon ka sa {mobile}. 🙏'],
+    en: ['Thank you, {name}! ✅ Got it. Your area may not be on our list yet ({coverage}), but our staff will still check and contact you at {mobile}. 🙏'],
+  },
+  updSurvey: {
+    ceb: ['Hi {name}! 📅 Na-schedule na ang survey sa inyong lugar{when}. Ang among technician{tech} mo-contact nimo una moadto. Salamat! 🙏'],
+    en: ['Hi {name}! 📅 The survey of your area is scheduled{when}. Our technician{tech} will contact you before coming. Thank you! 🙏'],
+  },
+  updCanInstall: {
+    ceb: ['Maayong balita, {name}! 🎉 Ma-installan ang inyong lugar. Tawagan ka sa among staff para sa schedule sa installation.{feeLine}\nSa installation, i-install sa technician ang {biz} app ug i-register ka didto. 😊'],
+    en: ['Good news, {name}! 🎉 We can install in your area. Our staff will call you to schedule the installation.{feeLine}\nOn installation day the technician will set up the {biz} app and register you there. 😊'],
+  },
+  updNotCovered: {
+    ceb: ['Pasensya kaayo, {name}. 😔 Sa pagkakaron dili pa ma-abot sa among linya ang inyong lugar{note}. I-save namo imong number ug mag-message mi kung maabot na. Salamat sa pagsabot! 🙏'],
+    en: ['So sorry, {name}. 😔 For now our line can’t reach your area yet{note}. We’ll keep your number and message you once it does. Thank you for understanding! 🙏'],
+  },
+  updInstalled: {
+    ceb: ['Welcome sa {biz}, {name}! 🎉 Naka-install na imong internet. Kung naay problema o pangutana sa bill, i-message lang mi diri. 😊'],
+    en: ['Welcome to {biz}, {name}! 🎉 Your internet is installed. For any problem or bill question, just message us here. 😊'],
   },
   afterHours: {
     ceb: [' Sirado na ang office karon — mo-reply ang staff inig abli sa {hours}.'],

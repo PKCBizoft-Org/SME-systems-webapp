@@ -34,15 +34,21 @@ App Review → **Permissions and features** → `pages_messaging` → Request ad
 > office hours and how to pay. A customer can link their account by sending their registered
 > mobile number and the 6-digit code we text them. After that, the bot can tell them their
 > balance, file a repair request when their internet is down, and show the status of the
-> repair. Anything it cannot answer is passed to our staff, who reply from the Page inbox. We
-> do not send marketing messages and we do not share Messenger data with anyone.
+> repair. People who want a new connection give their contact number and installation
+> address; a technician surveys the area. When their application changes status (survey
+> scheduled, can or cannot install, installed) we send them one non-promotional update, using
+> the ACCOUNT_UPDATE message tag if it is past 24 hours. Anything the bot cannot answer is
+> passed to our staff, who reply from the Page inbox. We do not send marketing messages and we
+> do not share Messenger data with anyone.
 
 **Step-by-step instructions for the reviewer (paste this)**
 
 > 1. Open https://m.me/1118883557985011 and send "hi". The bot replies with buttons.
 > 2. Tap "Plans": it lists our plans and prices.
 > 3. Tap "Coverage": it lists the areas we serve.
-> 4. Send "agent": the chat is passed to our staff.
+> 4. Tap "New connection": it asks for a contact number, then the installation address, and
+>    says a technician will contact you to survey the area.
+> 5. Send "agent": the chat is passed to our staff.
 > Linking an account needs a real customer mobile number, so the screen recording shows that part.
 
 ## 4. Screen recording (about 1 minute, record on a phone)
@@ -55,8 +61,11 @@ Use an account that has an App role (for example a tester). Record the screen wh
 4. Type **pila akong bayronon**. The bot asks for the mobile number. Send it, show the
    code arriving by SMS, type the code, and show "Linked".
 5. Type **wala koy internet**. Show the repair request reply.
-6. Type **agent**. Show the "passing to staff" reply.
-7. Then open the Page inbox (business.facebook.com) and show that staff can see and reply
+6. Tap **New connection**. Send a number and an address; show the "technician will contact
+   you" reply. On the web (Accounting > Messenger > New connection leads), assign a survey and
+   show the update message arriving in Messenger.
+7. Type **agent**. Show the "passing to staff" reply.
+8. Then open the Page inbox (business.facebook.com) and show that staff can see and reply
    to the same chat.
 
 Upload the video in the `pages_messaging` request and submit.

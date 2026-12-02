@@ -5,6 +5,7 @@ import { getCaller, isSessionVerified, type Caller } from '@/lib/serverSecurity'
 //   GET ?view=needs    chats the bot handed to staff (unknown question, "agent", photo…)
 //   GET ?view=leads    people who want a new connection
 //   GET ?view=teach    questions the bot did not understand + what staff already taught
+//   GET ?view=insights last 30 days: messages, topics, leads, most-missed questions
 //   POST               handled | lead | teach | ignore | forget
 const STAFF = ['admin', 'accounting']
 const TEACHABLE = ['bill', 'pay', 'verify', 'repair', 'status', 'plans', 'apply', 'coverage', 'contact', 'human', 'greet', 'thanks', 'numchange']
@@ -20,6 +21,26 @@ async function authorize(request: NextRequest): Promise<{ caller: Caller; tenant
   const tenants = [...new Set((data || []).filter((r) => STAFF.includes(String(r.role))).map((r) => r.tenant_id as string))]
   if (tenants.length === 0) return { error: NextResponse.json({ error: 'Only admin or accounting can do this.' }, { status: 403 }) }
   return { caller, tenants }
+}
+
+// The bot's detailed outcome names, grouped into topics people can read.
+function topic(intent: string | null): string {
+  const i = intent || 'other'
+  if (i === 'apply' || i.startsWith('lead_')) return 'New connection'
+  if (i === 'repair' || i === 'outage_known') return 'Internet problem'
+  if (i === 'status') return 'Repair status'
+  if (i === 'link' || i.startsWith('link') || i === 'linked' || i === 'already_linked' || i === 'unlink') return 'Account linking'
+  if (i.startsWith('numchange')) return 'Changed number'
+  if (i === 'bill') return 'Bill / balance'
+  if (i === 'pay' || i === 'verify') return 'Payments'
+  if (i === 'plans') return 'Plans and prices'
+  if (i === 'coverage') return 'Coverage'
+  if (i === 'contact' || i === 'human') return 'Contact / staff'
+  if (i === 'greet' || i === 'thanks') return 'Greetings'
+  if (i === 'fallback') return 'Not understood'
+  if (i === 'taught') return 'Taught answers'
+  if (i === 'attachment') return 'Photos'
+  return 'Other'
 }
 
 const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
@@ -51,6 +72,55 @@ export async function GET(request: NextRequest) {
     .order('last_customer_at', { ascending: false, nullsFirst: false })
     .limit(500)
   const psids = (threads || []).map((t) => t.psid)
+
+  if (view === 'insights') {
+    // Last 30 days: how busy the bot is, what people ask, and what it keeps missing.
+    const since = new Date(Date.now() - 30 * 86400_000).toISOString()
+    const [{ data: inbound }, { data: leadRows }] = await Promise.all([
+      psids.length
+        ? db
+            .from('messenger_messages')
+            .select('id, psid, body, intent, created_at')
+            .in('psid', psids)
+            .eq('direction', 'in')
+            .gte('created_at', since)
+            .order('created_at', { ascending: false })
+            .limit(5000)
+        : Promise.resolve({ data: [] as { id: number; psid: string; body: string | null; intent: string | null; created_at: string }[] }),
+      db.from('messenger_leads').select('status, outside_coverage').in('tenant_id', tenants).gte('created_at', since).not('status', 'in', '(draft,cancelled)'),
+    ])
+    const rows = inbound || []
+    const intents: Record<string, number> = {}
+    const days: Record<string, number> = {}
+    const missed = new Map<string, { text: string; count: number; messageId: number }>()
+    for (const m of rows) {
+      const intent = m.intent || 'other'
+      const t = topic(intent)
+      intents[t] = (intents[t] || 0) + 1
+      const day = new Date(m.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+      days[day] = (days[day] || 0) + 1
+      if (intent === 'fallback' && m.body) {
+        const key = m.body.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
+        if (!key) continue
+        const hit = missed.get(key)
+        if (hit) hit.count++
+        else missed.set(key, { text: m.body.slice(0, 160), count: 1, messageId: m.id })
+      }
+    }
+    const leadsByStatus: Record<string, number> = {}
+    for (const l of leadRows || []) leadsByStatus[l.status] = (leadsByStatus[l.status] || 0) + 1
+    return NextResponse.json({
+      messages: rows.length,
+      people: new Set(rows.map((r) => r.psid)).size,
+      fallback: intents['Not understood'] || 0,
+      intents,
+      days,
+      leads: (leadRows || []).length,
+      leadsByStatus,
+      outsideCoverage: (leadRows || []).filter((l) => l.outside_coverage).length,
+      topMissed: [...missed.values()].sort((a, b) => b.count - a.count).slice(0, 10),
+    })
+  }
 
   if (view === 'teach') {
     const [{ data: unknown }, { data: taught }] = await Promise.all([

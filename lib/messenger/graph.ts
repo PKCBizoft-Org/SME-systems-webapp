@@ -53,6 +53,18 @@ export async function sendText(psid: string, text: string, quick: string[] = [])
   await post({ recipient: { id: psid }, messaging_type: 'RESPONSE', message })
 }
 
+// A follow-up the customer did not just ask for (survey date, result, number updated).
+// Inside 24 hours of their last message it is a normal message; after that Meta only
+// allows it with the ACCOUNT_UPDATE tag (application or account status changes).
+export async function sendUpdate(psid: string, text: string, lastCustomerAt: string | null) {
+  const fresh = lastCustomerAt && Date.now() - new Date(lastCustomerAt).getTime() < 23 * 3600_000
+  await post({
+    recipient: { id: psid },
+    ...(fresh ? { messaging_type: 'RESPONSE' } : { messaging_type: 'MESSAGE_TAG', tag: 'ACCOUNT_UPDATE' }),
+    message: { text: text.slice(0, 2000) },
+  })
+}
+
 // Customer's public profile name (first_name). Needs the Page token; null if Meta refuses.
 export async function profileFirstName(psid: string): Promise<string | null> {
   const token = process.env.MESSENGER_PAGE_TOKEN
