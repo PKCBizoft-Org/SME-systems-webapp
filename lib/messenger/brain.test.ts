@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { classify, detectLang, extractCode, extractMobile, issueType, say } from './brain.ts'
+import { classify, detectLang, extractCode, extractMobile, issueType, notRegistered, say, unsureOfAccount } from './brain.ts'
 
 test('classify: Bisaya and English questions', () => {
   assert.equal(classify('wala koy internet sukad gahapon'), 'repair')
@@ -161,4 +161,17 @@ test('text-speak and shortcuts', () => {
   for (const [m, want] of cases) assert.equal(classify(m), want, m)
   assert.equal(issueType('hnay kaau'), 'Slow Internet')
   assert.equal(issueType('ngputol2 akong net'), 'Intermittent Connection')
+})
+
+test('Get Started button and "not registered / I don\'t know"', () => {
+  assert.equal(classify('Get started'), 'greet')
+  assert.equal(classify('hi'), 'greet')
+  assert.ok(notRegistered('wala paman ko naka pa register, wala ko kabalo ana'))
+  assert.ok(notRegistered('wala pa ko naka-register'))
+  assert.ok(notRegistered('i am not a customer yet'))
+  assert.ok(unsureOfAccount('wala ko kabalo ana'))
+  assert.ok(unsureOfAccount('i dont know which number'))
+  assert.ok(!unsureOfAccount('09514466107'))
+  assert.ok(!notRegistered('naa koy internet pero hinay'))
+  assert.equal(classify('wala pa ko naka-register'), 'apply')
 })

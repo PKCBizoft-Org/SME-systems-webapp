@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createHash, randomBytes, randomInt } from 'node:crypto'
-import { classify, detectLang, disconnectNote, extractAmount, extractCode, extractMobile, extractRef, feeText, inCoverage, issueType, normalize, peso, say, type Intent, type Lang } from './brain'
+import { classify, detectLang, disconnectNote, extractAmount, extractCode, extractMobile, extractRef, feeText, inCoverage, issueType, normalize, notRegistered, peso, say, unsureOfAccount, wantsNewConnection, type Intent, type Lang } from './brain'
 import { normalizePhilippineMobile, sendSms, smsConfigured } from '@/lib/sms'
 
 // What the Messenger bot does with one customer message. Everything that touches
@@ -329,6 +329,30 @@ export async function handleMessage(
       return submitPayment(admin, thread, client, amount, lang)
     }
     if (leave) await update({ awaiting: null })
+  }
+
+  // ---- 0c. "I'm not registered / I don't know" while we ask for their number ----
+  // Existing customers who don't know the registered number get staff help finding the
+  // account (same queue as a number change); people without internet yet become a lead.
+  if (thread.awaiting === 'who') {
+    await update({ awaiting: null })
+    if (/\b(customer|kustomer|client|existing|naa na|naa nay|subscriber|member)\b/.test(normalize(text)) && !wantsNewConnection(text)) {
+      await admin.from('messenger_number_requests').update({ status: 'cancelled' }).eq('psid', thread.psid).eq('status', 'draft')
+      await admin.from('messenger_number_requests').insert({ tenant_id: thread.tenant_id, psid: thread.psid, client_id: thread.client_id })
+      await update({ awaiting: 'nc_name', link_code_hash: null, pending_client_id: null, after_link: null })
+      return { reply: say('findAskName', lang), intent: 'find_account' }
+    }
+    thread.awaiting = null
+  }
+  const inLinkFlow = thread.awaiting === 'mobile' || thread.awaiting === 'code' || !!thread.after_link
+  if (!client && !extractMobile(text) && !extractCode(text) &&
+      inLinkFlow && (unsureOfAccount(text) || notRegistered(text))) {
+    await update({ awaiting: 'who', link_code_hash: null, pending_client_id: null })
+    return {
+      reply: say('whoAreYou', lang, { biz }),
+      intent: 'who_are_you',
+      quick: lang === 'ceb' ? ['Customer na ko', 'Magpa-install'] : ['I’m a customer', 'New connection'],
+    }
   }
 
   // ---- 1. waiting for the SMS code -----------------------------------------

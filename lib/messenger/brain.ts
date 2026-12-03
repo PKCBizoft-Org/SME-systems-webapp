@@ -61,8 +61,25 @@ const TOPICS: Topic[] = [
   { id: 'contact', keywords: ['contact', 'contact info', 'contact number', 'hotline', 'office', 'office hours', 'hours', 'open', 'oras', 'abri', 'sirado', 'phone', 'cellphone', 'landline'] },
   { id: 'human', keywords: ['human', 'person', 'agent', 'talk', 'call', 'help', 'existing customer support', 'please check', 'pa check', 'pacheck', 'paki check', 'pakicheck', 'palihug check', 'check please'] },
   { id: 'thanks', keywords: ['thanks', 'thank you', 'okay thanks', 'sige salamat'] },
-  { id: 'greet', keywords: ['hi', 'hello', 'hey', 'good morning', 'good afternoon', 'good evening', 'good eve', 'gud eve', 'gud evening', 'gud morning', 'gud am', 'gud pm', 'good am', 'good pm', 'gudmorning', 'gudeve', 'goodeve', 'goodmorning', 'goodmorningg', 'goodafternoon', 'goodevening', 'goodnoon', 'good noon', 'gud noon', 'gudnoon', 'gudafternoon', 'gudevening', 'gudam', 'gudpm', 'goodam', 'goodpm', 'gm', 'magandang umaga', 'magandang hapon', 'magandang gabi', 'maayong udto', 'evening', 'morning', 'afternoon', 'buntag', 'maayong buntag', 'maayong hapon', 'maayong gabii', 'maayong gabi', 'maayong adlaw', 'musta', 'kumusta'] },
+  { id: 'greet', keywords: ['get started', 'getting started', 'start', 'start chat', 'hi', 'hello', 'hey', 'good morning', 'good afternoon', 'good evening', 'good eve', 'gud eve', 'gud evening', 'gud morning', 'gud am', 'gud pm', 'good am', 'good pm', 'gudmorning', 'gudeve', 'goodeve', 'goodmorning', 'goodmorningg', 'goodafternoon', 'goodevening', 'goodnoon', 'good noon', 'gud noon', 'gudnoon', 'gudafternoon', 'gudevening', 'gudam', 'gudpm', 'goodam', 'goodpm', 'gm', 'magandang umaga', 'magandang hapon', 'magandang gabi', 'maayong udto', 'evening', 'morning', 'afternoon', 'buntag', 'maayong buntag', 'maayong hapon', 'maayong gabii', 'maayong gabi', 'maayong adlaw', 'musta', 'kumusta'] },
 ]
+
+// "I'm not registered (yet)": "wala pa ko naka-register", "wala paman ko naka pa register", "not a customer".
+const NOT_REGISTERED = [
+  /\b(wala|dili|di|wa) ?(pa|paman|pamn)( (po|man|gyud|jud|gud))* (ko|ako|q|mi|kami)( (po|man|gyud|jud|pa))*( ka)? ?(naka ?-?(pa ?-?)?register|nakaregister|nakapa ?-?register|register|registered|customer|client|member|subscriber)\b/,
+  /\bnot (yet )?(a )?(registered|customer|client|subscriber)\b/,
+]
+
+export function notRegistered(input: string): boolean {
+  const t = expandShort(normalize(input))
+  return NOT_REGISTERED.some((re) => re.test(t))
+}
+
+// "I don't know (which number / about that)": the person can't answer the account question.
+export function unsureOfAccount(input: string): boolean {
+  const t = expandShort(normalize(input))
+  return /\b(wala|di|dili|wa) (ko|ako|q|mi|kami) (kabalo|kahibalo|kbalo|kabaw|kbaw|kahbalo)\b|\b(don ?t|dont|do not) know\b|\b(di|hindi) ko alam\b|\bnot sure\b|\bewan\b|\bno idea\b/.test(t)
+}
 
 // "I want internet installed" in the ways people really type it. Checked before
 // scoring, because these messages also say "internet" (repair) or "register" (link).
@@ -72,8 +89,7 @@ const NEW_CONNECTION = [
   /\b(mag|mo|ma)?(tau ?-?od|tawod|taod|taud|tauod)\b/,
   /\bnew (internet|connection|client|customer|subscriber|account|installation)\b/,
   /\bbag ?-?o ?-?ng? (internet|connection|client|customer|account|subscriber)\b/,
-  /\b(wala|dili|di|wa) pa (po |man |gyud |jud |gud )*(ko|ako|mi|kami)( po| man| gyud| jud)*( ka)? ?(naka ?-?register|nakaregister|registered|customer|client|member|subscriber)\b/,
-  /\bnot (yet )?(a )?(registered|customer|client|subscriber)\b/,
+  ...NOT_REGISTERED,
   /\b(want|need|like) (to (have|get|apply for) )?(an? )?(internet|wifi|connection)\b/,
   /\bgusto (ko|nako|mi|kami) (og |ug |mag |magpa )?(internet|wifi|connection)/,
 ]
@@ -324,6 +340,14 @@ const R: Record<string, Lines> = {
   apply: {
     ceb: ['Sayon ra! 😊\n1) Siguroha nga sakop ka: {coverage}.\n2) Mag-sign up sa bizoftph.com (Create a customer account) ug pili og plan, O i-send diri imong full name, kompleto nga address ug plan nga gusto nimo — ang among staff na ang mo-asikaso.\nI-type ang "plans" para makita ang mga presyo.'],
     en: ['Easy! 😊\n1) Make sure you’re in our area: {coverage}.\n2) Sign up at bizoftph.com (Create a customer account) and pick a plan, OR send us here your full name, complete address and the plan you want — our staff will take care of it.\nType "plans" to see prices.'],
+  },
+  whoAreYou: {
+    ceb: ['Okay ra! 😊 Asa ka niini?\n• Customer na ka (naa nay internet gikan sa {biz}) pero wala ka kabalo sa naka-register nga number → i-tap ang "Customer na ko". Pangitaon sa among staff imong account.\n• Wala pa kay internet sa {biz} ug gusto ka magpa-install → i-tap ang "Magpa-install".'],
+    en: ['No problem! 😊 Which one are you?\n• Already a customer (you have {biz} internet) but not sure which number is registered → tap "I’m a customer". Our staff will find your account.\n• No {biz} internet yet and you want it installed → tap "New connection".'],
+  },
+  findAskName: {
+    ceb: ['Sige, pangitaon sa among staff imong account. 😊 Unsa ang full name nga naka-pangalan sa account (o sa tag-iya sa connection)? (I-type ang "cancel" kung dili na.)'],
+    en: ['Sure, our staff will find your account. 😊 What’s the full name on the account (or of the connection owner)? (Type "cancel" to stop.)'],
   },
   ncAskName: {
     ceb: ['Sige, tabangan tika ma-update imong number. 😊 Unsa ang full name nga naka-pangalan sa account? (I-type ang "cancel" kung dili na.)'],
