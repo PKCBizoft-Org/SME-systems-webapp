@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import QRCode from 'qrcode'
 import { getCaller, isSessionVerified } from '@/lib/serverSecurity'
+import { requestIp } from '@/lib/requestIp'
 
 // HR > Attendance. Admin and accounting can see it; only admin changes settings.
 //   GET ?from=YYYY-MM-DD&to=YYYY-MM-DD -> settings, office QR (SVG) and one row per person per day
@@ -36,7 +37,7 @@ export async function GET(request: NextRequest) {
 
   const { data: tenant } = await db
     .from('tenants')
-    .select('name, office_lat, office_lng, office_radius_m, work_start')
+    .select('name, office_lat, office_lng, office_radius_m, work_start, office_ips')
     .eq('id', tenantId)
     .maybeSingle()
   await db.from('attendance_qr').upsert({ tenant_id: tenantId }, { onConflict: 'tenant_id', ignoreDuplicates: true })
@@ -55,7 +56,7 @@ export async function GET(request: NextRequest) {
     .limit(5000)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  const { data: staff } = await db.from('tenant_users').select('user_id, role').eq('tenant_id', tenantId).in('role', ['technician', 'collector', 'inventory'])
+  const { data: staff } = await db.from('tenant_users').select('user_id, role').eq('tenant_id', tenantId).in('role', ['technician', 'collector', 'inventory', 'accounting', 'admin'])
   const ids = (staff || []).map((s) => s.user_id)
   const { data: profiles } = ids.length
     ? await db.from('user_profiles').select('user_id, full_name, employee_number').in('user_id', ids)
@@ -116,6 +117,8 @@ export async function GET(request: NextRequest) {
       lng: tenant?.office_lng ?? null,
       radius: tenant?.office_radius_m ?? 150,
       start: String(tenant?.work_start || '08:00:00').slice(0, 5),
+      officeIps: (tenant?.office_ips as string[] | null) || [],
+      currentIp: requestIp(request),
     },
     qrSvg,
     rows: [...rows.values()].sort((a, b) => (a.day === b.day ? a.name.localeCompare(b.name) : b.day.localeCompare(a.day))),
@@ -137,6 +140,18 @@ export async function POST(request: NextRequest) {
       .upsert({ tenant_id: tenantId, token, updated_at: new Date().toISOString() }, { onConflict: 'tenant_id' })
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     return NextResponse.json({ ok: true })
+  }
+
+  // Office internet for web time-in (office staff on a computer).
+  if (body.action === 'add_ip' || body.action === 'clear_ips') {
+    const ip = requestIp(request)
+    if (body.action === 'add_ip' && !ip) return NextResponse.json({ error: 'Could not read this network address.' }, { status: 400 })
+    const { data: t } = await caller.admin.from('tenants').select('office_ips').eq('id', tenantId).maybeSingle()
+    const now = ((t?.office_ips as string[] | null) || []).filter((x) => x !== ip)
+    const next = body.action === 'clear_ips' ? [] : [...now, ip as string].slice(-5)
+    const { error } = await caller.admin.from('tenants').update({ office_ips: next }).eq('id', tenantId)
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ ok: true, officeIps: next })
   }
 
   if (body.action === 'settings') {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabaseClient'
 import { StaffHeader } from '../components/StaffHeader'
+import { TimeClock } from '@/app/components/TimeClock'
 import { StaffMotion } from '../components/StaffMotion'
 import styles from './inventory.module.css'
 import { BarcodeScanner, findByCode } from './BarcodeScanner'
@@ -14,7 +15,7 @@ import { BarcodeScanner, findByCode } from './BarcodeScanner'
 
 type Category = 'cable' | 'connector' | 'network_device' | 'tool' | 'accessory' | 'other'
 type Unit = 'pc' | 'm' | 'roll' | 'box' | 'set' | 'pack'
-type MovementType = 'stock_in' | 'installation_use' | 'return' | 'stock_out' | 'adjustment'
+type MovementType = 'stock_in' | 'installation_use' | 'return' | 'stock_out' | 'adjustment' | 'damaged'
 
 type Item = {
   id: string
@@ -109,9 +110,10 @@ const MOVEMENT_LABEL: Record<MovementType, { label: string; icon: string; tone: 
   return: { label: 'Returned to stock', icon: '↩️', tone: 'good' },
   stock_out: { label: 'Stock removed', icon: '📤', tone: 'bad' },
   adjustment: { label: 'Count adjustment', icon: '⚖️', tone: 'warn' },
+  damaged: { label: 'Damaged (written off)', icon: '💥', tone: 'bad' },
 }
 
-const ADMIN_MOVES: MovementType[] = ['stock_in', 'installation_use', 'return', 'stock_out', 'adjustment']
+const ADMIN_MOVES: MovementType[] = ['stock_in', 'installation_use', 'return', 'damaged', 'stock_out', 'adjustment']
 const TECH_MOVES: MovementType[] = ['installation_use', 'return']
 
 const categoryInfo = (value: string) =>
@@ -378,7 +380,7 @@ export default function InventoryPage() {
       setError(updateError.message)
       return
     }
-    setNotice(`${item.name} ${archived ? 'archived' : 'restored'}.`)
+    setNotice(`${item.name} ${archived ? 'removed (history kept)' : 'restored'}.`)
     load(true)
   }
 
@@ -397,6 +399,7 @@ export default function InventoryPage() {
       />
 
       <div className={styles.content}>
+        <TimeClock />
         <div className={styles.pageHeader}>
           <div>
             <div className={styles.eyebrow}>
@@ -575,7 +578,7 @@ export default function InventoryPage() {
                   onClick={() => setShowArchived((value) => !value)}
                   aria-pressed={showArchived}
                 >
-                  🗄 Archived
+                  🗄 Removed
                 </button>
               )}
             </div>
@@ -584,7 +587,7 @@ export default function InventoryPage() {
               {/* ---------------- items ---------------- */}
               <section className={styles.panel} aria-label="Inventory items">
                 <div className={styles.panelHead}>
-                  <h2 className={styles.panelTitle}>{showArchived ? 'Archived items' : 'Stock on hand'}</h2>
+                  <h2 className={styles.panelTitle}>{showArchived ? 'Removed items' : 'Stock on hand'}</h2>
                   <span className={styles.panelMeta}>
                     {visibleItems.length} {visibleItems.length === 1 ? 'item' : 'items'}
                   </span>
@@ -683,7 +686,7 @@ export default function InventoryPage() {
                                       )}
                                     </>
                                   ) : (
-                                    isAdmin && (
+                                    isTenantAdmin && (
                                       <button
                                         type="button"
                                         className={`${styles.btn} ${styles.btnSmall}`}
@@ -789,7 +792,7 @@ export default function InventoryPage() {
           locations={locations}
           tenantId={tenantId}
           onClose={() => setModal(null)}
-          onArchive={modal.item ? () => { setModal(null); setArchived(modal.item as Item, true) } : undefined}
+          onArchive={modal.item && isTenantAdmin ? () => { setModal(null); setArchived(modal.item as Item, true) } : undefined}
           onSaved={(message) => {
             setModal(null)
             setNotice(message)
@@ -1331,8 +1334,15 @@ function ItemModal({
 
         <div className={styles.formFooter}>
           {onArchive && (
-            <button type="button" className={`${styles.btn} ${styles.btnDanger}`} onClick={onArchive} disabled={busy}>
-              Archive
+            <button
+              type="button"
+              className={`${styles.btn} ${styles.btnDanger}`}
+              onClick={() => {
+                if (window.confirm('Remove this item? It disappears from stock lists. Its history is kept, and an admin can restore it under Removed.')) onArchive()
+              }}
+              disabled={busy}
+            >
+              Remove item
             </button>
           )}
           <button type="button" className={styles.btn} onClick={onClose} disabled={busy}>Cancel</button>
@@ -1537,6 +1547,8 @@ function MoveModal({
   const [reference, setReference] = useState('')
   const [notes, setNotes] = useState('')
   const [expected, setExpected] = useState('')
+  // Receiving: how many of the counted items arrived broken (written off right away).
+  const [damagedQty, setDamagedQty] = useState('')
   const [photos, setPhotos] = useState<ReceivingFiles>(noPhotos)
   const [scanning, setScanning] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -1566,8 +1578,12 @@ function MoveModal({
       if (gap !== 0 && !notes.trim()) return setFormError('The count does not match the receipt. Explain what happened in Notes.')
       if (missingPhotos(photos)) return setFormError(missingPhotos(photos))
     }
+    const broken = receiving && damagedQty.trim() !== '' ? Number(damagedQty) : 0
+    if (!Number.isFinite(broken) || broken < 0) return setFormError('Enter how many arrived damaged, or leave it empty.')
+    if (broken > qty) return setFormError('Damaged cannot be more than what was received.')
+    if ((type === 'damaged' || broken > 0) && !notes.trim()) return setFormError('Say what is damaged and how in Notes.')
 
-    const removes = type === 'installation_use' || type === 'stock_out' || (type === 'adjustment' && direction === 'remove')
+    const removes = type === 'installation_use' || type === 'stock_out' || type === 'damaged' || (type === 'adjustment' && direction === 'remove')
     const change = removes ? -qty : qty
 
     if (removes && qty > num(selected.quantity_on_hand)) {
@@ -1590,6 +1606,17 @@ function MoveModal({
         created_by_email: email || null,
         ...proof,
       }))
+      if (!error && broken > 0) {
+        ;({ error } = await supabase.from('inventory_movements').insert({
+          item_id: selected.id,
+          movement_type: 'damaged',
+          quantity_change: -broken,
+          reference: reference.trim() || null,
+          notes: `Damaged on arrival: ${notes.trim()}`,
+          created_by_email: email || null,
+        }))
+        if (error) error = { message: `Received, but the damaged count was not saved: ${error.message}. Record it as Damaged.` }
+      }
     } catch (err) {
       error = { message: err instanceof Error ? err.message : 'Could not upload the photos.' }
     }
@@ -1700,6 +1727,18 @@ function MoveModal({
           </div>
         )}
 
+        {receiving && (
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="mv-damaged">Of those, arrived damaged (optional)</label>
+            <input id="mv-damaged" className={styles.input} type="number" min="0" step="any" inputMode="decimal" value={damagedQty} onChange={(e) => setDamagedQty(e.target.value)} placeholder="0" />
+            <span className={styles.hint}>Damaged ones are taken off the stock count right away. Say what is wrong in Notes.</span>
+          </div>
+        )}
+
+        {type === 'damaged' && (
+          <p className={styles.hint}>Damaged items are taken off the stock count. Say what is damaged and how in Notes (e.g. &quot;2 connectors cracked&quot;).</p>
+        )}
+
         {(needsClient || optionalClient) && (
           <div className={styles.field}>
             <label className={styles.label} htmlFor="mv-client">
@@ -1716,7 +1755,7 @@ function MoveModal({
 
         <div className={styles.field}>
           <label className={styles.label} htmlFor="mv-notes">Notes</label>
-          <textarea id="mv-notes" className={styles.textarea} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={type === 'adjustment' ? 'Why is the count being corrected?' : receiving ? 'Damaged, missing or extra items?' : ''} />
+          <textarea id="mv-notes" className={styles.textarea} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={type === 'adjustment' ? 'Why is the count being corrected?' : type === 'damaged' ? 'What is damaged and how?' : receiving ? 'Damaged, missing or extra items?' : ''} />
         </div>
 
         {receiving && <ReceivingPhotoPicker files={photos} onChange={setPhotos} />}

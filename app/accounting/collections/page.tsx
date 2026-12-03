@@ -10,6 +10,9 @@ import { PkcLoader } from "../../components/PkcLoader";
 import styles from "../verification/verification.module.css";
 
 type Payment = { id: string; payment_date: string | null; amount_paid: number | null; payment_method: string | null };
+type Visit = { id: string; client_id: string; collector_id: string; outcome: "no_payment" | "no_answer"; note: string | null; visited_at: string };
+const OUTCOME: Record<Visit["outcome"], string> = { no_payment: "Visited, no payment", no_answer: "Visited, no answer" };
+
 type Bill = {
   id: string;
   client_id: string | null;
@@ -40,6 +43,9 @@ export default function CollectionsPage() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [bills, setBills] = useState<Bill[]>([]);
   const [names, setNames] = useState<Map<string, string>>(new Map());
+  // Collector visits with no payment (last 14 days), newest first.
+  const [visits, setVisits] = useState<Visit[]>([]);
+  const [people, setPeople] = useState<Map<string, string>>(new Map());
 
   useEffect(() => {
     let cancelled = false;
@@ -54,11 +60,17 @@ export default function CollectionsPage() {
       setChecking(false);
 
       try {
-        const [pay, bill] = await Promise.all([
+        const [pay, bill, visit] = await Promise.all([
           supabase.from("payments").select("id, payment_date, amount_paid, payment_method").gte("payment_date", phDay(-62)),
           supabase
             .from("billing_balances")
             .select("id, client_id, bill_id, due_date, amount, paid, balance, status, days_overdue, closed"),
+          supabase
+            .from("collection_visits")
+            .select("id, client_id, collector_id, outcome, note, visited_at")
+            .gte("visited_at", `${phDay(-14)}T00:00:00+08:00`)
+            .order("visited_at", { ascending: false })
+            .limit(300),
         ]);
         if (pay.error) throw new Error(pay.error.message);
         if (bill.error) throw new Error(bill.error.message);
@@ -66,8 +78,15 @@ export default function CollectionsPage() {
         if (cancelled) return;
         setPayments((pay.data || []) as Payment[]);
         setBills(billRows);
+        const visitRows = (visit.data || []) as Visit[];
+        setVisits(visitRows);
+        const collectorIds = [...new Set(visitRows.map((v) => v.collector_id))];
+        if (collectorIds.length) {
+          const prof = await supabase.from("user_profiles").select("user_id, full_name").in("user_id", collectorIds);
+          if (!cancelled) setPeople(new Map((prof.data || []).map((p) => [p.user_id, p.full_name || "Collector"])));
+        }
 
-        const ids = [...new Set(billRows.filter((b) => b.balance > 0 && b.days_overdue > 0).map((b) => b.client_id).filter((v): v is string => !!v))];
+        const ids = [...new Set([...billRows.filter((b) => b.balance > 0 && b.days_overdue > 0).map((b) => b.client_id), ...visitRows.map((v) => v.client_id)].filter((v): v is string => !!v))];
         if (ids.length) {
           const clients = await supabase.from("clients").select("id, customer_name").in("id", ids);
           if (!cancelled) setNames(new Map((clients.data || []).map((c) => [c.id, c.customer_name || "Customer"])));
@@ -242,6 +261,41 @@ export default function CollectionsPage() {
                 </dt>
                 <dd className={styles.bad}>
                   {formatPeso(b.balance)} <em>({b.days_overdue} day{b.days_overdue === 1 ? "" : "s"} late)</em>
+                  {(() => {
+                    const v = visits.find((x) => x.client_id === b.client_id);
+                    return v ? <em style={{ display: "block", opacity: 0.8 }}>Last visit: {OUTCOME[v.outcome]} · {formatDate(v.visited_at)}</em> : null;
+                  })()}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </article>
+
+        <article className={styles.card} style={{ marginTop: 14 }}>
+          <header>
+            <div>
+              <strong>Collector visits, no payment</strong>
+              <small>Last 14 days · tagged by collectors in the app</small>
+            </div>
+          </header>
+          <dl>
+            {visits.length === 0 && (
+              <div>
+                <dd>No visits tagged yet.</dd>
+              </div>
+            )}
+            {visits.slice(0, 40).map((v) => (
+              <div key={v.id}>
+                <dt>
+                  <Link href={`/accounting/${v.client_id}`} style={{ color: "#6bc0ff" }}>
+                    {names.get(v.client_id) || "Customer"}
+                  </Link>{" "}
+                  · {people.get(v.collector_id) || "Collector"} ·{" "}
+                  {new Date(v.visited_at).toLocaleString("en-PH", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" })}
+                </dt>
+                <dd className={v.outcome === "no_answer" ? undefined : styles.bad}>
+                  {OUTCOME[v.outcome]}
+                  {v.note ? <em> — {v.note}</em> : null}
                 </dd>
               </div>
             ))}

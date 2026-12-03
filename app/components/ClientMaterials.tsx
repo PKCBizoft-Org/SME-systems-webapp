@@ -7,7 +7,7 @@ import styles from "./client-materials.module.css";
 
 type Row = {
   id: string;
-  movement_type: "installation_use" | "return" | "stock_in" | "stock_out" | "adjustment";
+  movement_type: "installation_use" | "return" | "stock_in" | "stock_out" | "adjustment" | "damaged";
   quantity_change: number;
   reference: string | null;
   notes: string | null;
@@ -21,6 +21,7 @@ const LABEL: Record<Row["movement_type"], string> = {
   return: "Returned",
   stock_in: "Received",
   stock_out: "Removed",
+  damaged: "Damaged",
   adjustment: "Adjusted",
 };
 

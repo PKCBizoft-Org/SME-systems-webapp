@@ -4,6 +4,7 @@
 import { GraceStages } from "./GraceStages";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { StaffHeader } from "../components/StaffHeader";
+import { TimeClock } from '@/app/components/TimeClock'
 import { StaffMotion } from "../components/StaffMotion";
 import { PkcLoader } from "../components/PkcLoader";
 import Link from "next/link";
@@ -528,6 +529,7 @@ export default function AccountingPage() {
       <StaffMotion targets={[".stats article", ".panel"]} lift={[".stats article"]} />
 
       <div className="shell">
+        <TimeClock />
         <section className="hero">
           <div>
             <div className="crumb"><i /> {businessName.toUpperCase()} / ACCOUNTING</div>

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getCaller, hasTenantRole, isSessionVerified, verifySecondaryPassword } from '@/lib/serverSecurity'
 import { smtpConfigured } from '@/lib/mailer'
 import { sendApprovedEmail } from '@/lib/notifyEmail'
+import { docUrl } from '@/lib/docLinks'
 import { textCustomer } from '@/lib/billingSms'
 
 // Same rule as verifying a payment: large amounts need the secondary password again.
@@ -75,6 +76,8 @@ export async function POST(request: NextRequest) {
     reference?: string
   }
 
+  const receiptUrl = result.payment_uuid ? docUrl('r', result.payment_uuid) : null
+
   // The payment is already recorded; a failed email must never undo that.
   let emailed = false
   if (result.customer_email && smtpConfigured()) {
@@ -89,6 +92,7 @@ export async function POST(request: NextRequest) {
         billId: result.bill_id,
         remaining: result.remaining,
         recorded: true,
+        receiptUrl,
       })
       emailed = true
     } catch (err) {
@@ -104,6 +108,7 @@ export async function POST(request: NextRequest) {
         clientId: (await caller.admin.from('billing').select('client_id').eq('id', billingId).maybeSingle()).data?.client_id,
         amount: result.amount,
         receipt: result.receipt_number,
+        link: receiptUrl,
       })) === 'sent'
     : false
 

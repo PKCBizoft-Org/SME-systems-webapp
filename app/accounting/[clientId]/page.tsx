@@ -11,6 +11,7 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { StaffMotion } from "../../components/StaffMotion";
 import { PkcLoader } from "../../components/PkcLoader";
 import { useBusinessName } from "@/app/components/useBusinessName";
+import { openDoc } from "@/lib/openDoc";
 
 type Client = {
   id: string;
@@ -1148,6 +1149,13 @@ export default function AccountingCustomerPage() {
                           </span>
                         </td>
                         <td className="right">
+                          <button
+                            className="row-action"
+                            title="Billing statement to print, save as PDF or send to the customer"
+                            onClick={() => void openDoc(supabase, "i", bill.id).then((e) => e && setBillingError(e))}
+                          >
+                            Statement
+                          </button>{" "}
                           {balance > 0 && (
                             <button className="row-action" onClick={() => void openRecord(bill, balance)}>
                               Record payment
@@ -1208,7 +1216,14 @@ export default function AccountingCustomerPage() {
                   {filteredPayments.map((payment) => (
                     <tr key={payment.id}>
                       <td>
-                        <strong>{payment.receipt_number || "—"}</strong>
+                        <strong>{payment.receipt_number || "—"}</strong>{" "}
+                        <button
+                          className="row-action"
+                          title="Receipt to print, save as PDF or send to the customer"
+                          onClick={() => void openDoc(supabase, "r", payment.id).then((e) => e && setPaymentsError(e))}
+                        >
+                          Receipt
+                        </button>
                       </td>
                       <td>{payment.payment_id || "—"}</td>
                       <td>{formatDate(payment.payment_date)}</td>

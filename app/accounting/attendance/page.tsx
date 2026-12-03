@@ -24,7 +24,7 @@ type Row = {
   in_lng: number | null;
   in_distance: number | null;
 };
-type Settings = { business: string; lat: number | null; lng: number | null; radius: number; start: string };
+type Settings = { business: string; lat: number | null; lng: number | null; radius: number; start: string; officeIps: string[]; currentIp: string | null };
 
 const supabase = createClient();
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
@@ -150,6 +150,17 @@ export default function AttendancePage() {
       await load(from, to);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not make a new QR.");
+    }
+  }
+
+  async function officeNetwork(action: "add_ip" | "clear_ips") {
+    if (action === "clear_ips" && !window.confirm("Forget all saved office networks? Office staff cannot time in on a computer until one is saved again.")) return;
+    try {
+      await api("/api/hr/attendance", { method: "POST", body: JSON.stringify({ action }) });
+      setNotice(action === "add_ip" ? "Saved. Computers on this internet connection can now time in." : "Office networks cleared.");
+      await load(from, to);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the network.");
     }
   }
 
@@ -291,7 +302,7 @@ export default function AttendancePage() {
                     </td>
                     <td style={{ padding: 8 }}>{r.open ? <span style={{ color: "#ffc857" }}>still in</span> : clock(r.last_out)}</td>
                     <td style={{ padding: 8 }}>{hours(r.minutes)}</td>
-                    <td style={{ padding: 8 }}>{r.methods.map((m) => (m === "qr" ? "Office QR" : "Field")).join(" + ")}</td>
+                    <td style={{ padding: 8 }}>{r.methods.map((m) => (m === "qr" ? "Office QR" : m === "office_pc" ? "Office computer" : "Field")).join(" + ")}</td>
                     <td style={{ padding: 8 }}>
                       {r.in_lat !== null && r.in_lng !== null ? (
                         <a href={`https://www.google.com/maps?q=${r.in_lat},${r.in_lng}`} target="_blank" rel="noreferrer">
@@ -367,6 +378,30 @@ export default function AttendancePage() {
               <p style={{ fontSize: 12, opacity: 0.65, marginTop: 8 }}>
                 Tip: open this page on a phone or laptop while at the office and press &quot;Use my current location&quot;.
               </p>
+
+              <h3 style={{ fontSize: 14, margin: "18px 0 6px" }}>Office internet (time in on a computer)</h3>
+              <p style={{ fontSize: 12, opacity: 0.75, margin: "0 0 8px" }}>
+                Office staff (admin, accounting, inventory) time in on the web only from a saved office network and near the office.
+                Open this page on an office computer and press &quot;Save this network&quot;.
+              </p>
+              <p style={{ fontSize: 13, margin: "0 0 8px" }}>
+                Saved: {settings?.officeIps?.length ? settings.officeIps.join(", ") : "none yet"}
+                <br />
+                This computer: {settings?.currentIp || "unknown"}
+                {settings?.currentIp && settings.officeIps?.includes(settings.currentIp) ? " ✓ office network" : ""}
+              </p>
+              {isAdmin && (
+                <div className={styles.actions} style={{ justifyContent: "flex-start" }}>
+                  <button className={styles.verify} type="button" onClick={() => void officeNetwork("add_ip")}>
+                    Save this network
+                  </button>
+                  {settings?.officeIps?.length ? (
+                    <button className={styles.reject} type="button" onClick={() => void officeNetwork("clear_ips")}>
+                      Clear
+                    </button>
+                  ) : null}
+                </div>
+              )}
             </div>
           </div>
         </section>

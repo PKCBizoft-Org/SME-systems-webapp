@@ -4,6 +4,7 @@ import { smtpConfigured } from '@/lib/mailer'
 import { sendApprovedEmail } from '@/lib/notifyEmail'
 import { billingSmsText, sendBillingSmsOnce, smsTargetForClient } from '@/lib/billingSms'
 import { tellMessengerPayment } from '@/lib/messenger/paymentNotice'
+import { docUrl } from '@/lib/docLinks'
 
 // Payments at or above this amount need the accountant's secondary password again.
 const SECONDARY_THRESHOLD = Number(process.env.APPROVAL_SECONDARY_THRESHOLD || 1500)
@@ -74,8 +75,25 @@ export async function POST(request: NextRequest) {
     reference?: string
   }
 
+  // The receipt as a link the customer can open without the app.
+  let receiptUrl: string | null = null
+  if (result.receipt_number) {
+    const { data: pay } = await caller.admin
+      .from('payments')
+      .select('id')
+      .eq('tenant_id', sub.tenant_id)
+      .eq('receipt_number', result.receipt_number)
+      .limit(1)
+      .maybeSingle()
+    if (pay) receiptUrl = docUrl('r', pay.id)
+  }
+
   // Paid through the Messenger bot: tell them in the same chat too.
-  const messaged = await tellMessengerPayment(caller.admin, submissionId, 'verified', { amount: result.amount, receipt: result.receipt_number })
+  const messaged = await tellMessengerPayment(caller.admin, submissionId, 'verified', {
+    amount: result.amount,
+    receipt: result.receipt_number,
+    link: receiptUrl,
+  })
 
   // The payment is already recorded; a failed email must never undo that.
   let emailed = false
@@ -91,6 +109,7 @@ export async function POST(request: NextRequest) {
         kind: result.kind,
         billId: result.bill_id,
         remaining: result.remaining,
+        receiptUrl,
       })
       emailed = true
     } catch (err) {
@@ -115,6 +134,7 @@ export async function POST(request: NextRequest) {
             name: target.name,
             amount: result.amount ?? amount,
             receipt: result.receipt_number,
+            link: receiptUrl,
           }),
         })) === 'sent'
     }

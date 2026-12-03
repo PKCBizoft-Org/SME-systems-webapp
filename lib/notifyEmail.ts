@@ -92,6 +92,8 @@ export async function sendApprovedEmail(
     remaining?: number | null
     /** Accounting entered it for the customer (cash / walk-in) rather than verifying a submission. */
     recorded?: boolean
+    /** Link to the receipt page (opens without signing in). */
+    receiptUrl?: string | null
   },
 ) {
   const first = (d.name || 'there').split(' ')[0]
@@ -112,7 +114,7 @@ export async function sendApprovedEmail(
   await sendMail({
     to,
     subject,
-    text: `Hi ${first}, your payment of ${peso(d.amount)} for ${what} was ${d.recorded ? 'received' : 'verified'} (receipt ${d.receipt || '-'}).`,
+    text: `Hi ${first}, your payment of ${peso(d.amount)} for ${what} was ${d.recorded ? 'received' : 'verified'} (receipt ${d.receipt || '-'}).${d.receiptUrl ? ` Receipt: ${d.receiptUrl}` : ''}`,
     html: shell({
       badge: d.recorded ? 'PAYMENT RECEIVED' : 'PAYMENT VERIFIED',
       badgeColor: '#34d399',
@@ -127,7 +129,7 @@ export async function sendApprovedEmail(
         ['Receipt no.', d.receipt || '-'],
         ...(isBill && d.remaining != null ? [['Still due', peso(d.remaining)]] : []),
       ],
-      note,
+      note: d.receiptUrl ? `${note} <a href="${esc(d.receiptUrl)}">View, print or save your receipt</a>.` : note,
       noteTone: 'good',
     }),
   })

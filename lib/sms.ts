@@ -104,6 +104,8 @@ export function billingSmsText(
     hotline?: string | null
     billType?: string | null
     reason?: string | null
+    /** Receipt link; added only when the text still fits one SMS (160 characters). */
+    link?: string | null
   },
 ) {
   const biz = (d.business || 'PKC NetLink').trim()
@@ -125,8 +127,11 @@ export function billingSmsText(
       return `${biz}: ${hi}${php(d.amount)} for ${bill} is still unpaid. Today is the last day to pay to avoid disconnection tomorrow.`
     case 'disconnect':
       return `${biz}: ${hi}your service is due for disconnection. ${php(d.amount)} for ${bill} is unpaid. Pay in the app under Plan & Bills to restore it.`
-    case 'paid':
-      return `${biz}: ${hi}payment approved! We have received your ${php(d.amount)}${d.receipt ? `, receipt ${d.receipt}` : ''}. Thank you!`
+    case 'paid': {
+      const base = `${biz}: ${hi}payment approved! We have received your ${php(d.amount)}${d.receipt ? `, receipt ${d.receipt}` : ''}. Thank you!`
+      const withLink = d.link ? `${base} Receipt: ${d.link.replace(/^https?:\/\//, '')}` : base
+      return withLink.length <= 160 ? withLink : base
+    }
     case 'collected': {
       // The customer is the check on the collector: if they did not pay, they call right away.
       const who = (d.collector || '').trim().split(/\s+/)[0] || 'Our collector'

@@ -9,6 +9,7 @@ import { StaffHeader } from "../../../components/StaffHeader";
 import { PkcLoader } from "../../../components/PkcLoader";
 import styles from "./receipt.module.css";
 import { useBusinessName } from "@/app/components/useBusinessName";
+import { openDoc } from "@/lib/openDoc";
 
 type Receipt = {
   receipt_number: string | null;
@@ -81,6 +82,14 @@ export default function ReceiptPage() {
           <Link href="/accounting/reports" className={styles.back}>
             ← Reports
           </Link>
+          <button
+            className={styles.print}
+            title="The receipt page the customer can open without signing in"
+            onClick={() => void openDoc(supabase, "r", params.paymentId).then((e) => e && setError(e))}
+            disabled={!receipt}
+          >
+            Customer link
+          </button>
           <button className={styles.print} onClick={() => window.print()} disabled={!receipt}>
             Print / Save as PDF
           </button>

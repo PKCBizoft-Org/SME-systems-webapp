@@ -9,7 +9,7 @@ export async function tellMessengerPayment(
   admin: SupabaseClient,
   submissionId: string,
   kind: 'verified' | 'rejected',
-  info: { amount?: number; receipt?: string; reason?: string; note?: string | null },
+  info: { amount?: number; receipt?: string; reason?: string; note?: string | null; link?: string | null },
 ): Promise<boolean> {
   try {
     const { data: sub } = await admin
@@ -43,7 +43,9 @@ export async function tellMessengerPayment(
       kind === 'verified'
         ? say('payVerified', lang, { name: client?.customer_name, amount, receipt: info.receipt || '—' })
         : say('payRejected', lang, { name: client?.customer_name, amount, detail })
-    await sendUpdate(sub.messenger_psid, text, thread.last_customer_at || null)
+    const full = kind === 'verified' && info.link ? `${text}
+🧾 ${info.link}` : text
+    await sendUpdate(sub.messenger_psid, full, thread.last_customer_at || null)
     return true
   } catch (err) {
     console.error('Messenger payment notice failed:', err instanceof Error ? err.message : err)
