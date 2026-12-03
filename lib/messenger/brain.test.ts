@@ -175,3 +175,13 @@ test('Get Started button and "not registered / I don\'t know"', () => {
   assert.ok(!notRegistered('naa koy internet pero hinay'))
   assert.equal(classify('wala pa ko naka-register'), 'apply')
 })
+
+test('recording 2026-12-03: "wala pko naka register sa pkc netlink" is Bisaya and "not registered"', () => {
+  assert.ok(notRegistered('wala pko naka register sa pkc netlink'))
+  assert.equal(detectLang('wala pko naka register sa pkc netlink'), 'ceb')
+  assert.equal(detectLang('Oo'), 'ceb')
+  assert.equal(detectLang('wala pa po, dili'), 'ceb')
+  assert.equal(classify('magbayad po'), 'pay')
+  assert.ok(say('appGuide', 'ceb', { guide: '\n1. x' }).includes('1. x'))
+  assert.ok(say('appDownload', 'en', { biz: 'PKC' }).includes('https://bizoftph.com/download'))
+})

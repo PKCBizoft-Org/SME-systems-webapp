@@ -20,7 +20,7 @@ const CEB_WORDS = new Set([
   'pila', 'tagpila', 'bayad', 'bayronon', 'salamat', 'palihug', 'kay', 'ug', 'nga', 'man', 'karon', 'gahapon',
   'hinay', 'putol', 'guba', 'naguba', 'maayo', 'ayo', 'tabang', 'diay', 'gyud', 'jud', 'pud', 'lang', 'ra',
   'kanus-a', 'kanusa', 'asa', 'dili', 'naa', 'wa', 'mo', 'nasad', 'sad', 'unta', 'gani', 'intawon', 'nganong',
-  'maam', 'sir', 'po', 'migo', 'day', 'dong', 'inday', 'mangutana', 'ngano', 'ani', 'ana', 'kini', 'kana',
+  'maam', 'sir', 'po', 'pa', 'naka', 'oo', 'opo', 'sa', 'migo', 'day', 'dong', 'inday', 'mangutana', 'ngano', 'ani', 'ana', 'kini', 'kana',
 ])
 
 export function detectLang(text: string): Lang {
@@ -29,6 +29,10 @@ export function detectLang(text: string): Lang {
   for (const t of toks) if (CEB_WORDS.has(t)) hits++
   return hits >= 1 && (hits >= 2 || toks.length <= 3) ? 'ceb' : 'en'
 }
+
+// Where customers get the app, and the how-to video (set APP_GUIDE_URL when the video is up).
+export const APP_DOWNLOAD_URL = 'https://bizoftph.com/download'
+export const APP_GUIDE_URL = ''
 
 // ---- intents ----------------------------------------------------------------
 const SYNONYMS: Record<string, string> = {
@@ -128,7 +132,7 @@ function lev(a: string, b: string): number {
 
 // Text-speak people really send ("wla net", "pgbyad", "nko", "pls check").
 const SHORT: Record<string, string> = {
-  wla: 'wala', wlay: 'walay', nwla: 'nawala', nwala: 'nawala', hnay: 'hinay', kaau: 'kaayo', kau: 'kaayo', kaw: 'kaayo',
+  pko: 'pa ko', pq: 'pa ko', pku: 'pa ko', wla: 'wala', wlay: 'walay', nwla: 'nawala', nwala: 'nawala', hnay: 'hinay', kaau: 'kaayo', kau: 'kaayo', kaw: 'kaayo',
   nko: 'nako', nmo: 'nimo', q: 'ko', aq: 'ako', ak: 'ako', pki: 'paki', pky: 'paki', plz: 'please', pls: 'please', pls2: 'please',
   pwd: 'pwede', pde: 'pwede', pwde: 'pwede', pd: 'pwede', lng: 'lang', nlng: 'nalang', nmn: 'naman', d2: 'dinhi', dri: 'diri', dre: 'diri',
   kng: 'kung', nganu: 'ngano', ngnu: 'ngano', bkt: 'bakit', bkit: 'bakit', asan: 'asa', nsaan: 'asa', nasaan: 'asa', san: 'asa',
@@ -244,6 +248,7 @@ export type Vars = {
   name?: string | null
   planList?: string
   biz?: string
+  guide?: string
   amount?: string
   due?: string | null
   last4?: string
@@ -340,6 +345,26 @@ const R: Record<string, Lines> = {
   apply: {
     ceb: ['Sayon ra! 😊\n1) Siguroha nga sakop ka: {coverage}.\n2) Mag-sign up sa bizoftph.com (Create a customer account) ug pili og plan, O i-send diri imong full name, kompleto nga address ug plan nga gusto nimo — ang among staff na ang mo-asikaso.\nI-type ang "plans" para makita ang mga presyo.'],
     en: ['Easy! 😊\n1) Make sure you’re in our area: {coverage}.\n2) Sign up at bizoftph.com (Create a customer account) and pick a plan, OR send us here your full name, complete address and the plan you want — our staff will take care of it.\nType "plans" to see prices.'],
+  },
+  askCustomer: {
+    ceb: ['Sige! 😊 Una sa tanan: existing client na ba ka sa {biz} (naa nay {biz} internet sa inyong balay)?'],
+    en: ['Sure! 😊 First: are you an existing {biz} client (you have {biz} internet at home)?'],
+  },
+  askApp: {
+    ceb: ['Salamat! 😊 Naka-install ug naka-register na ba ka sa among {biz} app?'],
+    en: ['Thanks! 😊 Have you installed and registered on our {biz} app?'],
+  },
+  askMobile: {
+    ceb: ['Nindot! 😊 Unsa ang mobile number nga gigamit nimo sa app? (pananglitan: 09171234567)'],
+    en: ['Great! 😊 What mobile number do you use on the app? (e.g. 09171234567)'],
+  },
+  appDownload: {
+    ceb: ['📲 I-download ug i-install ang among {biz} app diri: ' + APP_DOWNLOAD_URL + ' (Android). Didto ka makakita sa imong bill ug makabayad.\nGusto ka magpa-install og internet? I-type lang ang "magpa-install". 😊'],
+    en: ['📲 Download and install our {biz} app here: ' + APP_DOWNLOAD_URL + ' (Android). It shows your bills and lets you pay.\nWant internet installed? Just type "new connection". 😊'],
+  },
+  appGuide: {
+    ceb: ['Okay ra! 😊 Mao ni ang giya unsaon pag-install ug pag-register sa app:{guide}\nInig human nimo, i-type diri ang mobile number nga imong gi-register para magpadayon.'],
+    en: ['No problem! 😊 Here’s how to install and register on the app:{guide}\nWhen you’re done, type the mobile number you registered here to continue.'],
   },
   whoAreYou: {
     ceb: ['Okay ra! 😊 Asa ka niini?\n• Customer na ka (naa nay internet gikan sa {biz}) pero wala ka kabalo sa naka-register nga number → i-tap ang "Customer na ko". Pangitaon sa among staff imong account.\n• Wala pa kay internet sa {biz} ug gusto ka magpa-install → i-tap ang "Magpa-install".'],

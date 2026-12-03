@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createHash, randomBytes, randomInt } from 'node:crypto'
-import { classify, detectLang, disconnectNote, extractAmount, extractCode, extractMobile, extractRef, feeText, inCoverage, issueType, normalize, notRegistered, peso, say, unsureOfAccount, wantsNewConnection, type Intent, type Lang } from './brain'
+import { classify, detectLang, disconnectNote, extractAmount, extractCode, extractMobile, extractRef, expandShort, feeText, APP_DOWNLOAD_URL, APP_GUIDE_URL, inCoverage, issueType, normalize, notRegistered, peso, say, unsureOfAccount, wantsNewConnection, type Intent, type Lang } from './brain'
 import { normalizePhilippineMobile, sendSms, smsConfigured } from '@/lib/sms'
 
 // What the Messenger bot does with one customer message. Everything that touches
@@ -331,7 +331,52 @@ export async function handleMessage(
     if (leave) await update({ awaiting: null })
   }
 
-  // ---- 0c. "I'm not registered / I don't know" while we ask for their number ----
+  // ---- 0c. "Are you already a customer?" (asked before the number when someone wants to
+  // pay or see a bill and the chat is not linked yet) ----------------------------------
+  const YES_NO = lang === 'ceb' ? ['Oo', 'Wala pa'] : ['Yes', 'Not yet']
+  const guide = APP_GUIDE_URL
+    ? `\n🎥 ${APP_GUIDE_URL}`
+    : lang === 'ceb'
+      ? `\n1. I-download ang app: ${APP_DOWNLOAD_URL}\n2. Ablihi ug i-tap ang "Create an account".\n3. Gamita ang mobile number nga naa sa imong ${biz} account.`
+      : `\n1. Download the app: ${APP_DOWNLOAD_URL}\n2. Open it and tap "Create an account".\n3. Use the mobile number on your ${biz} account.`
+  const saidYes = (t: string) => /\b(oo|o|opo|oh|yes|yup|yep|yeah|oum|uu|naa|na|meron|mayroon|existing|customer|client|registered|installed|done|nahuman)\b/.test(t) && !/\b(wala|dili|di|wa|not|no|hindi|nope|dipa)\b/.test(t)
+  const saidNo = (t: string) => /\b(wala|dili|di|wa|no|not|hindi|nope|dipa|wala pa|dili pa)\b/.test(t)
+  if (thread.awaiting === 'customer_q' || thread.awaiting === 'app_q') {
+    const t = expandShort(normalize(text))
+    const step = thread.awaiting
+    if (extractMobile(text)) {
+      thread.awaiting = 'mobile'                       // they skipped ahead: step 2 sends the code
+    } else if (classify(text) === 'cancel') {
+      await update({ awaiting: null, after_link: null })
+      return { reply: say('cancelled', lang), intent: 'cancelled', quick: QUICK[lang] }
+    } else if (unsureOfAccount(text)) {
+      await update({ awaiting: 'who' })
+      return { reply: say('whoAreYou', lang, { biz }), intent: 'who_are_you', quick: lang === 'ceb' ? ['Customer na ko', 'Magpa-install'] : ['I’m a customer', 'New connection'] }
+    } else if (step === 'customer_q' && /\b(app|apps|apk|application)\b/.test(t) && saidNo(t)) {
+      // "client ko pero wala pa ko app": skip straight to the guide
+      await update({ awaiting: 'mobile' })
+      return { reply: say('appGuide', lang, { guide }), intent: 'app_guide' }
+    } else if (saidYes(t)) {
+      if (step === 'customer_q') {
+        await update({ awaiting: 'app_q' })
+        return { reply: say('askApp', lang, { biz }), intent: 'customer_yes', quick: YES_NO }
+      }
+      await update({ awaiting: 'mobile' })
+      return { reply: say('askMobile', lang), intent: 'app_yes' }
+    } else if (saidNo(t) || wantsNewConnection(text)) {
+      if (step === 'customer_q') {
+        await update({ awaiting: null, after_link: null })
+        return { reply: say('appDownload', lang, { biz }), intent: 'customer_no' }
+      }
+      await update({ awaiting: 'mobile' })
+      return { reply: say('appGuide', lang, { guide }), intent: 'app_guide' }
+    } else {
+      await update({ awaiting: null })
+      thread.awaiting = null
+    }
+  }
+
+  // ---- 0d. "I'm not registered / I don't know" while we ask for their number ----
   // Existing customers who don't know the registered number get staff help finding the
   // account (same queue as a number change); people without internet yet become a lead.
   if (thread.awaiting === 'who') {
@@ -347,6 +392,10 @@ export async function handleMessage(
   const inLinkFlow = thread.awaiting === 'mobile' || thread.awaiting === 'code' || !!thread.after_link
   if (!client && !extractMobile(text) && !extractCode(text) &&
       inLinkFlow && (unsureOfAccount(text) || notRegistered(text))) {
+    if (/(app|apps|apk|application)/.test(normalize(text)) && !unsureOfAccount(text)) {
+      await update({ awaiting: 'mobile' })
+      return { reply: say('appGuide', lang, { guide }), intent: 'app_guide' }
+    }
     await update({ awaiting: 'who', link_code_hash: null, pending_client_id: null })
     return {
       reply: say('whoAreYou', lang, { biz }),
@@ -426,6 +475,10 @@ export async function handleMessage(
   if (intent === 'link' && client) return { reply: say('linked', lang, { name }), intent: 'already_linked' }
   if ((intent === 'link' || needsAccount) && !client) {
     if (intent === 'verify') return { reply: say('verify', lang, { name }), intent }
+    if (intent === 'bill' || intent === 'link') {
+      await update({ awaiting: 'customer_q' })
+      return { reply: say('askCustomer', lang, { biz }), intent, quick: YES_NO }
+    }
     await update({ awaiting: 'mobile' })
     return { reply: say(intent === 'repair' ? 'repairNeedLink' : 'needLink', lang, { biz }), intent }
   }
@@ -447,8 +500,8 @@ export async function handleMessage(
       return { reply: say(intent, lang, { name }), intent, quick: QUICK[lang] }
     case 'pay': {
       if (!client) {
-        await update({ awaiting: 'mobile', after_link: 'pay' })
-        return { reply: say('payNeedLink', lang, { biz }), intent }
+        await update({ awaiting: 'customer_q', after_link: 'pay' })
+        return { reply: say('askCustomer', lang, { biz }), intent, quick: YES_NO }
       }
       // They already sent the receipt photo: go straight to the reference number.
       if (thread.pay_proof_path && thread.pay_proof_at && Date.now() - new Date(thread.pay_proof_at).getTime() < PROOF_FRESH_MS) {
