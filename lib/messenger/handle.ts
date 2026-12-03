@@ -337,8 +337,8 @@ export async function handleMessage(
   const guide = APP_GUIDE_URL
     ? `\n🎥 ${APP_GUIDE_URL}`
     : lang === 'ceb'
-      ? `\n1. I-download ang app: ${APP_DOWNLOAD_URL}\n2. Ablihi ug i-tap ang "Create an account".\n3. Gamita ang mobile number nga naa sa imong ${biz} account.`
-      : `\n1. Download the app: ${APP_DOWNLOAD_URL}\n2. Open it and tap "Create an account".\n3. Use the mobile number on your ${biz} account.`
+      ? `\n1. I-download ang app: ${APP_DOWNLOAD_URL}\n2. Ablihi ug i-tap ang "Create an account", ug i-verify ang imong email.\n3. Sa home, i-tap ang "Already a ${biz} client?" ug i-type ang mobile number nga naa sa imong account.\n4. I-type ang code nga i-text namo. Makita na nimo imong bill. ✅`
+      : `\n1. Download the app: ${APP_DOWNLOAD_URL}\n2. Open it, tap "Create an account" and verify your email.\n3. On the home screen, tap "Already a ${biz} client?" and enter the mobile number on your account.\n4. Enter the code we text you. Your bill shows up. ✅`
   const saidYes = (t: string) => /\b(oo|o|opo|oh|yes|yup|yep|yeah|oum|uu|naa|na|meron|mayroon|existing|customer|client|registered|installed|done|nahuman)\b/.test(t) && !/\b(wala|dili|di|wa|not|no|hindi|nope|dipa)\b/.test(t)
   const saidNo = (t: string) => /\b(wala|dili|di|wa|no|not|hindi|nope|dipa|wala pa|dili pa)\b/.test(t)
   if (thread.awaiting === 'customer_q' || thread.awaiting === 'app_q') {
