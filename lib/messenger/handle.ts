@@ -198,6 +198,7 @@ export async function handleMessage(
       .select('speed, price')
       .eq('tenant_id', thread.tenant_id)
       .eq('active', true)
+      .is('only_barangay_code', null) // area-only plans (e.g. P500 Tagnanan) show only in the app
       .order('price')
     return (plans || []).length
       ? (plans || []).map((p) => `\n• ${p.speed} — ${peso(Number(p.price))}${lang === 'ceb' ? ' kada bulan' : '/month'}`).join('')
