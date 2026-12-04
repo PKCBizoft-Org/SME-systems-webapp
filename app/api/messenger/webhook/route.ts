@@ -78,7 +78,10 @@ async function handleEvent(admin: NonNullable<ReturnType<typeof adminClient>>, t
     // so only a reply that comes 15+ seconds after the customer's last message
     // counts as staff taking over.
     const lastIn = thread.last_customer_at ? new Date(thread.last_customer_at).getTime() : 0
-    const automatic = lastIn > 0 && Date.now() - lastIn < 15_000
+    // Echoes with no words (Messenger's GCash "send money" card, payment receipts,
+    // templates from other apps) are not a person answering: they must not pause the bot.
+    const typed = Boolean((msg.text || '').trim())
+    const automatic = !typed || (lastIn > 0 && Date.now() - lastIn < 15_000)
     if (!automatic) {
       await admin.from('messenger_threads').update({
         bot_paused_until: new Date(Date.now() + PAUSE_HOURS * 3600_000).toISOString(),
@@ -100,7 +103,7 @@ async function handleEvent(admin: NonNullable<ReturnType<typeof adminClient>>, t
   // Log first; the unique mid stops Meta's retries from answering twice.
   const thread = await getThread(admin, tenantId, psid)
   const { data: inRow, error: dup } = await admin.from('messenger_messages').insert({
-    psid, direction: 'in', body: (text || (msg?.attachments ? '[attachment]' : '')).slice(0, 2000), mid: msg?.mid || null,
+    psid, direction: 'in', body: (text || (msg?.attachments ? `[attachment:${msg.attachments.map((a) => a?.type || '?').join(',')}]` : '')).slice(0, 2000), mid: msg?.mid || null,
   }).select('id')
   if (dup && /duplicate|unique/i.test(dup.message)) return
   await admin.from('messenger_threads').update({ last_customer_at: new Date().toISOString() }).eq('psid', psid)

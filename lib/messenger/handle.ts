@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { classify, detectLang, disconnectNote, extractAmount, extractCode, extractMobile, extractRef, expandShort, feeText, APP_DOWNLOAD_URL, APP_GUIDE_URL, inCoverage, issueType, normalize, notRegistered, peso, say, unsureOfAccount, wantsNewConnection, type Intent, type Lang } from './brain'
 import { normalizePhilippineMobile, sendSms, smsConfigured } from '@/lib/sms'
+import { emailNewLead } from '@/lib/messenger/leadEmail'
 
 // What the Messenger bot does with one customer message. Everything that touches
 // customer data goes through the linked client_id, which is only set after the
@@ -260,6 +261,11 @@ export async function handleMessage(
         .update({ address, status: 'new', outside_coverage: covered === false, lang, updated_at: new Date().toISOString() })
         .eq('id', lead.id).select('mobile').maybeSingle()
       await update({ awaiting: null, needs_staff: true })
+      try {
+        await emailNewLead(admin, thread.tenant_id, { name: lead.full_name || fbName, mobile: localMobile(done?.mobile) || null, address, outsideCoverage: covered === false })
+      } catch (err) {
+        console.error('New lead email failed:', err instanceof Error ? err.message : err)
+      }
       const vars = { name: lead.full_name || fbName, mobile: localMobile(done?.mobile), coverage: coverage || '' }
       return { reply: say(covered === false && coverage ? 'leadOutside' : 'leadSurvey', lang, vars) + closedNote, intent: 'lead_sent' }
     }
@@ -639,7 +645,7 @@ export async function handleImage(admin: SupabaseClient, thread: Thread, url: st
     return { reply: say('payProofSaved', lang), intent: 'pay_proof' }
   }
   // Not mid-payment and not in another step: ask whether it is a receipt.
-  if (saved && (!thread.awaiting || thread.awaiting === 'img_q')) {
+  if (saved && (!thread.awaiting || ['img_q', 'customer_q', 'app_q'].includes(thread.awaiting))) {
     await update({ awaiting: 'img_q' })
     return { reply: say('imageAsk', lang), intent: 'image_ask', quick: yesNo }
   }
