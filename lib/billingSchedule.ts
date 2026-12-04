@@ -9,7 +9,7 @@ export const SCHEDULE_TEXT = {
   due: "Last day of the month",
   grace: "Until the 4th of the next month",
   disconnect: "The 5th of the next month",
-  terminate: "Automatic, 30 days after disconnection",
+  terminate: "Automatic, 10 days after disconnection",
 };
 
 function ordinal(n: number) {

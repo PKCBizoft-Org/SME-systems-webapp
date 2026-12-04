@@ -119,7 +119,7 @@ type PendingChange = {
 const BUCKET = "client-media";
 // Service status is never edited by hand. Installation moves on its own:
 // Pending (signed up) -> For installation (fee verified) -> Installed
-// (technician finished) -> Terminated (unpaid 30 days after disconnection).
+// (technician finished) -> Terminated (unpaid 10 days after disconnection).
 // Billing standing is read from the bills.
 type Readout = { value: string; tone: "good" | "warn" | "bad"; note: string };
 
@@ -127,7 +127,7 @@ function installationReadout(status: string | null | undefined): Readout {
   const s = (status || "").toLowerCase();
   if (["installed", "completed", "done"].includes(s)) return { value: "Installed", tone: "good", note: "Set when the technician finished the installation job" };
   if (s === "for installation") return { value: "For installation", tone: "warn", note: "Set when Accounting verified the installation fee" };
-  if (s === "terminated") return { value: "Terminated", tone: "bad", note: "Set by billing: still unpaid 30 days after disconnection" };
+  if (s === "terminated") return { value: "Terminated", tone: "bad", note: "Set by billing: still unpaid 10 days after disconnection" };
   return { value: status || "Pending", tone: "warn", note: "Waiting for the customer's plan application and installation fee" };
 }
 

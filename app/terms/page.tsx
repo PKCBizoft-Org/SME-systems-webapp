@@ -43,7 +43,7 @@ export default function TermsPage() {
           <li><b>Due date:</b> the last day of the month.</li>
           <li><b>Grace period:</b> until the 4th of the next month. Your service stays on.</li>
           <li><b>Disconnection:</b> on the 5th of the next month, an account with an unpaid bill can be disconnected.</li>
-          <li><b>Termination:</b> if the bill is still unpaid 30 days after disconnection, the account is terminated automatically and the remaining balance stays payable.</li>
+          <li><b>Termination:</b> if the bill is still unpaid 10 days after disconnection, the account is terminated automatically and the remaining balance stays payable.</li>
           <li>Payments are made by GCash, bank transfer or cash and are counted only after our Accounting team has checked and confirmed them. Send a true reference number and proof of payment. Sending false proof is a breach of these terms.</li>
           <li>Prices can change. We will tell you in the app before a new price applies to your next bill.</li>
           <li>Accounting may add one-time charges (such as an installation fee or an adjustment). They show on your bills.</li>
