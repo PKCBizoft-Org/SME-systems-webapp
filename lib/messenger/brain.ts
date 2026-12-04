@@ -32,7 +32,7 @@ export function detectLang(text: string): Lang {
 
 // Where customers get the app, and the how-to video (set APP_GUIDE_URL when the video is up).
 export const APP_DOWNLOAD_URL = 'https://bizoftph.com/download'
-export const APP_GUIDE_URL = ''
+export const APP_GUIDE_URL = 'https://youtu.be/rHG2xtTZpwc'
 
 // ---- intents ----------------------------------------------------------------
 const SYNONYMS: Record<string, string> = {
@@ -350,6 +350,18 @@ const R: Record<string, Lines> = {
     ceb: ['Sige! 😊 Una sa tanan: existing client na ba ka sa {biz} (naa nay {biz} internet sa inyong balay)?'],
     en: ['Sure! 😊 First: are you an existing {biz} client (you have {biz} internet at home)?'],
   },
+  greetAskCustomer: {
+    ceb: ['Hi {name}! 👋 Welcome sa {biz}. Existing client na ba ka (naa nay {biz} internet sa inyong balay)?'],
+    en: ['Hi {name}! 👋 Welcome to {biz}. Are you an existing {biz} client (you have {biz} internet at home)?'],
+  },
+  imageAsk: {
+    ceb: ['Salamat sa picture! 📷 Resibo ba kini sa imong bayad?'],
+    en: ['Thanks for the picture! 📷 Is this a receipt for a payment?'],
+  },
+  imageNotReceipt: {
+    ceb: ['Sige, salamat! 😊 Tan-awon ni sa among staff ug mo-reply sila diri.'],
+    en: ['Okay, thank you! 😊 Our staff will take a look and reply here.'],
+  },
   askApp: {
     ceb: ['Salamat! 😊 Naka-install ug naka-register na ba ka sa among {biz} app?'],
     en: ['Thanks! 😊 Have you installed and registered on our {biz} app?'],
@@ -423,8 +435,8 @@ const R: Record<string, Lines> = {
     en: ['✅ Your last repair ({issue}) was finished on {when}. Still having trouble? Just tell me.'],
   },
   attachment: {
-    ceb: ['Salamat! 📷 Tan-awon ni sa among staff. Kung resibo kini sa bayad, i-type ang "mobayad" para ma-record nako. 🙏'],
-    en: ['Thanks! 📷 Our staff will take a look. If it’s a payment receipt, type "pay" and I’ll record it. 🙏'],
+    ceb: ['Salamat! 📷 Tan-awon ni sa among staff. Kung bayad ni, i-type ang "mobayad" ug i-send balik ang resibo. 🙏'],
+    en: ['Thanks! 📷 Our staff will take a look. If it’s a payment, type "pay" and send the receipt again. 🙏'],
   },
   leadStart: {
     ceb: ['Salamat sa pag-interes sa {biz}! 😊{feeLine}\nPara ma-check kung ma-installan ang inyong lugar, unsa imong active nga contact number? (pananglitan: 09171234567)\n(I-type ang "cancel" kung dili na.)'],

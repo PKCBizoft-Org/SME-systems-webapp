@@ -115,7 +115,7 @@ async function handleEvent(admin: NonNullable<ReturnType<typeof adminClient>>, t
   if (!text && photo && !msg?.sticker_id) {
     // A photo: often a payment receipt. Saved, and used if they are paying.
     try {
-      ;({ reply, intent } = await handleImage(admin, thread, photo.payload!.url!))
+      ;({ reply, intent, quick = [] } = await handleImage(admin, thread, photo.payload!.url!))
     } catch (err) {
       console.error('Messenger photo error:', err instanceof Error ? err.message : err)
       await admin.from('messenger_threads').update({ needs_staff: true }).eq('psid', psid)
@@ -131,7 +131,7 @@ async function handleEvent(admin: NonNullable<ReturnType<typeof adminClient>>, t
     await sendTyping(psid)
     try {
       const fbName = thread.client_id ? null : await profileFirstName(psid)
-      ;({ reply, intent, quick = [], image } = await handleMessage(admin, thread, text, fbName))
+      ;({ reply, intent, quick = [], image } = await handleMessage(admin, thread, text, fbName, { getStarted: ev.postback?.payload === 'GET_STARTED' }))
     } catch (err) {
       console.error('Messenger bot error:', err instanceof Error ? err.message : err)
       await admin.from('messenger_threads').update({ needs_staff: true }).eq('psid', psid)

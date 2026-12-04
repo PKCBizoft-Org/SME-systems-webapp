@@ -43,7 +43,6 @@ type Client = {
 export type Outcome = { reply: string | null; intent: string; quick?: string[]; image?: string | null }
 
 const PROOF_BUCKET = 'payment-proofs'
-const PROOF_FRESH_MS = 2 * 3600_000 // a receipt photo sent in the last 2 hours still counts
 
 // Total still open on the customer's bills (what the app calls the balance).
 async function openBalance(admin: SupabaseClient, clientId: string): Promise<number> {
@@ -68,7 +67,10 @@ async function threadLang(admin: SupabaseClient, psid: string): Promise<Lang> {
 // "How to pay" with the balance and the business's GCash QR (sent as a picture).
 async function payStart(admin: SupabaseClient, thread: Thread, client: Client, lang: Lang, qr: string | null): Promise<Outcome> {
   const balance = await openBalance(admin, client.id)
-  await admin.from('messenger_threads').update({ awaiting: 'pay_proof', after_link: null }).eq('psid', thread.psid)
+  // Start clean: an older photo in the chat is not this payment's receipt.
+  await admin.from('messenger_threads').update({
+    awaiting: 'pay_proof', after_link: null, pay_ref: null, pay_proof_path: null, pay_proof_hash: null, pay_proof_at: null,
+  }).eq('psid', thread.psid)
   return { reply: say('pay', lang, { amount: balance > 0 ? peso(balance) : undefined }), intent: 'pay', image: qr }
 }
 
@@ -159,6 +161,7 @@ export async function handleMessage(
   thread: Thread,
   text: string,
   fbName: string | null,
+  opts: { getStarted?: boolean } = {},
 ): Promise<Outcome> {
   let lang: Lang = detectLang(text)
   // A bare number or code has no language: keep the one the customer was using.
@@ -211,6 +214,22 @@ export async function handleMessage(
     client = (data as Client) || null
   }
   const name = client?.customer_name || fbName
+  const yesNo = lang === 'ceb' ? ['Oo', 'Wala pa'] : ['Yes', 'Not yet']
+  const flowReset = {
+    awaiting: null, after_link: null, link_code_hash: null, pending_client_id: null,
+    pay_ref: null, pay_proof_path: null, pay_proof_hash: null, pay_proof_at: null,
+  }
+
+  // ---- Get Started button: a fresh start. Linked chats get the menu; everyone else is
+  // asked first whether they are already a client (yes -> app + link, no -> app / new connection).
+  if (opts.getStarted) {
+    if (client) {
+      await update(flowReset)
+      return { reply: say('greet', lang, { name }), intent: 'greet', quick: QUICK[lang] }
+    }
+    await update({ ...flowReset, awaiting: 'customer_q' })
+    return { reply: say('greetAskCustomer', lang, { name: name || '', biz }).replace('Hi !', 'Hi!'), intent: 'greet', quick: yesNo }
+  }
 
   // ---- 0a. new connection: active contact number, then installation address; a technician calls to survey
   if (thread.awaiting?.startsWith('ld_')) {
@@ -341,6 +360,27 @@ export async function handleMessage(
       : `\n1. Download the app: ${APP_DOWNLOAD_URL}\n2. Open it, tap "Create an account" and verify your email.\n3. On the home screen, tap "Already a ${biz} client?" and enter the mobile number on your account.\n4. Enter the code we text you. Your bill shows up. ✅`
   const saidYes = (t: string) => /\b(oo|o|opo|oh|yes|yup|yep|yeah|oum|uu|naa|na|meron|mayroon|existing|customer|client|registered|installed|done|nahuman)\b/.test(t) && !/\b(wala|dili|di|wa|not|no|hindi|nope|dipa)\b/.test(t)
   const saidNo = (t: string) => /\b(wala|dili|di|wa|no|not|hindi|nope|dipa|wala pa|dili pa)\b/.test(t)
+
+  // ---- 0c'. "Is this photo a payment receipt?" (asked when a photo comes in outside a payment)
+  if (thread.awaiting === 'img_q') {
+    const t = expandShort(normalize(text))
+    const isYes = /\b(oo|o|opo|oh|yes|yup|yep|yeah|uu|oum|resibo|receipt|bayad|payment|mobayad)\b/.test(t) && !/\b(dili|di|no|not|hindi|nope|wala)\b/.test(t)
+    if (isYes && thread.pay_proof_path) {
+      if (client) {
+        await update({ awaiting: 'pay_ref' })
+        return { reply: say('payProofSaved', lang), intent: 'img_receipt' }
+      }
+      await update({ awaiting: 'customer_q', after_link: 'pay_ref' })
+      return { reply: say('askCustomer', lang, { biz }), intent: 'img_receipt', quick: YES_NO }
+    }
+    if (saidNo(t) || classify(text) === 'cancel') {
+      await update({ awaiting: null, needs_staff: true, pay_proof_path: null, pay_proof_hash: null, pay_proof_at: null })
+      return { reply: say('imageNotReceipt', lang) + closedNote, intent: 'img_not_receipt' }
+    }
+    // Something else entirely: drop the question and answer that instead.
+    await update({ awaiting: null, pay_proof_path: null, pay_proof_hash: null, pay_proof_at: null })
+    thread.awaiting = null
+  }
   if (thread.awaiting === 'customer_q' || thread.awaiting === 'app_q') {
     const t = expandShort(normalize(text))
     const step = thread.awaiting
@@ -365,8 +405,11 @@ export async function handleMessage(
       return { reply: say('askMobile', lang), intent: 'app_yes' }
     } else if (saidNo(t) || wantsNewConnection(text)) {
       if (step === 'customer_q') {
-        await update({ awaiting: null, after_link: null })
-        return { reply: say('appDownload', lang, { biz }), intent: 'customer_no' }
+        // Not a client yet = an inquiry: contact number, then installation address (survey lead).
+        await admin.from('messenger_leads').update({ status: 'cancelled' }).eq('psid', thread.psid).eq('status', 'draft')
+        await admin.from('messenger_leads').insert({ tenant_id: thread.tenant_id, psid: thread.psid, full_name: fbName || null })
+        await update({ awaiting: 'ld_mobile', after_link: null })
+        return { reply: say('leadStart', lang, { biz, fee }), intent: 'customer_no' }
       }
       await update({ awaiting: 'mobile' })
       return { reply: say('appGuide', lang, { guide }), intent: 'app_guide' }
@@ -497,17 +540,18 @@ export async function handleMessage(
       if (thread.awaiting) await update({ awaiting: null, link_code_hash: null, pending_client_id: null })
       return { reply: say('cancelled', lang), intent, quick: QUICK[lang] }
     case 'greet':
+      if (!client) {
+        await update({ ...flowReset, awaiting: 'customer_q' })
+        return { reply: say('greetAskCustomer', lang, { name: name || '', biz }).replace('Hi !', 'Hi!'), intent, quick: yesNo }
+      }
+      await update(flowReset)
       return { reply: say(intent, lang, { name }), intent, quick: QUICK[lang] }
     case 'pay': {
       if (!client) {
         await update({ awaiting: 'customer_q', after_link: 'pay' })
         return { reply: say('askCustomer', lang, { biz }), intent, quick: YES_NO }
       }
-      // They already sent the receipt photo: go straight to the reference number.
-      if (thread.pay_proof_path && thread.pay_proof_at && Date.now() - new Date(thread.pay_proof_at).getTime() < PROOF_FRESH_MS) {
-        await update({ awaiting: 'pay_ref' })
-        return { reply: say('payProofSaved', lang), intent: 'pay_proof_known' }
-      }
+      // Always start with the QR + "send the receipt": an earlier photo may not be a receipt.
       return payStart(admin, thread, client, lang, qr)
     }
     case 'app':
@@ -578,16 +622,28 @@ export async function handleImage(admin: SupabaseClient, thread: Thread, url: st
     console.error('Messenger receipt download failed:', err instanceof Error ? err.message : err)
   }
 
-  const paying = thread.awaiting === 'pay_proof' || thread.after_link === 'pay'
+  const yesNo = lang === 'ceb' ? ['Oo', 'Dili'] : ['Yes', 'No']
+  const paying = thread.awaiting === 'pay_proof' || thread.after_link === 'pay' || thread.after_link === 'pay_ref'
   if (saved && paying) {
     if (!thread.client_id) {
+      // Still answering "existing client?" / "on the app?": keep that order, the photo waits.
+      if (thread.awaiting === 'customer_q' || thread.awaiting === 'app_q') {
+        await update({ after_link: 'pay_ref' })
+        const again = say(thread.awaiting === 'customer_q' ? 'askCustomer' : 'askApp', lang, { biz })
+        return { reply: `${lang === 'ceb' ? 'Nadawat ang picture! 📷' : 'Got the picture! 📷'} ${again}`, intent: 'pay_proof_unlinked', quick: lang === 'ceb' ? ['Oo', 'Wala pa'] : ['Yes', 'Not yet'] }
+      }
       await update({ awaiting: 'mobile', after_link: 'pay_ref' })
       return { reply: say('payProofUnlinked', lang, { biz }), intent: 'pay_proof_unlinked' }
     }
     await update({ awaiting: 'pay_ref' })
     return { reply: say('payProofSaved', lang), intent: 'pay_proof' }
   }
-  // Not mid-payment: staff take a look; if it is a receipt, "pay" picks it up.
+  // Not mid-payment and not in another step: ask whether it is a receipt.
+  if (saved && (!thread.awaiting || thread.awaiting === 'img_q')) {
+    await update({ awaiting: 'img_q' })
+    return { reply: say('imageAsk', lang), intent: 'image_ask', quick: yesNo }
+  }
+  // Otherwise staff take a look; the earlier step stays as it was.
   await update({ needs_staff: true })
   return { reply: say('attachment', lang), intent: 'attachment' }
 }
