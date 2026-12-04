@@ -14,6 +14,26 @@ type Tab = "cash" | "expenses" | "profit";
 type CashEntry = { type: string; on: string; at: string; change: number; text: string };
 type Cash = { cash_in: number; cash_spent: number; movements: number; balance: number; entries: CashEntry[] };
 
+const PROOF_BUCKET = "expense-proofs";
+
+// Phone photos are large; shrink to 1600px JPEG so uploads are quick on mobile data.
+async function shrinkPhoto(file: File): Promise<Blob> {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
+    if (blob) return blob;
+  } catch {
+    // Fall back to the original file.
+  }
+  return file;
+}
+
 type Expense = {
   id: string;
   expense_date: string;
@@ -21,6 +41,8 @@ type Expense = {
   description: string;
   amount: number;
   paid_from: string;
+  paid_from_note: string | null;
+  proof_path: string | null;
   voided_at: string | null;
   void_reason: string | null;
 };
@@ -89,7 +111,10 @@ export default function MoneyPage() {
   const [expCategory, setExpCategory] = useState(CATEGORIES[0]);
   const [expDescription, setExpDescription] = useState("");
   const [expAmount, setExpAmount] = useState("");
-  const [expFrom, setExpFrom] = useState<"Cash" | "GCash" | "Bank">("Cash");
+  const [expFrom, setExpFrom] = useState<"Cash" | "GCash" | "Bank" | "Others">("Cash");
+  const [expFromNote, setExpFromNote] = useState("");
+  const [expProof, setExpProof] = useState<File | null>(null);
+  const [proofKey, setProofKey] = useState(0);
 
   const [month, setMonth] = useState(phToday().slice(0, 7));
   const [profit, setProfit] = useState<Profit | null>(null);
@@ -130,7 +155,7 @@ export default function MoneyPage() {
     if (!tenantId) return;
     const { data, error: e } = await supabase
       .from("expenses")
-      .select("id, expense_date, category, description, amount, paid_from, voided_at, void_reason")
+      .select("id, expense_date, category, description, amount, paid_from, paid_from_note, proof_path, voided_at, void_reason")
       .eq("tenant_id", tenantId)
       .order("expense_date", { ascending: false })
       .order("created_at", { ascending: false })
@@ -198,8 +223,22 @@ export default function MoneyPage() {
     const amount = Number(expAmount);
     if (!Number.isFinite(amount) || amount <= 0) return setError("Enter the amount spent.");
     if (!expDescription.trim()) return setError("Write what it was for.");
+    if (expFrom === "Others" && !expFromNote.trim()) return setError("Type what it was paid with (e.g. Atome, credit card).");
+    if (!expProof) return setError("Add a photo of the receipt or proof.");
     setBusy(true);
     setError("");
+    let proofPath: string;
+    try {
+      const blob = await shrinkPhoto(expProof);
+      proofPath = `${tenantId}/${crypto.randomUUID()}.jpg`;
+      const { error: upError } = await supabase.storage
+        .from(PROOF_BUCKET)
+        .upload(proofPath, blob, { upsert: false, contentType: blob.type || "image/jpeg" });
+      if (upError) throw upError;
+    } catch (err) {
+      setBusy(false);
+      return setError(`Could not upload the proof photo: ${err instanceof Error ? err.message : "try again"}`);
+    }
     const { error: e } = await supabase.rpc("add_expense", {
       p_tenant: tenantId,
       p_date: expDate,
@@ -207,12 +246,23 @@ export default function MoneyPage() {
       p_description: expDescription.trim(),
       p_amount: amount,
       p_paid_from: expFrom,
+      p_paid_from_note: expFrom === "Others" ? expFromNote.trim() : null,
+      p_proof_path: proofPath,
     });
     setBusy(false);
     if (e) return setError(e.message);
     setExpAmount("");
     setExpDescription("");
+    setExpFromNote("");
+    setExpProof(null);
+    setProofKey((k) => k + 1);
     void loadExpenses();
+  }
+
+  async function openProof(path: string) {
+    const { data, error: e } = await supabase.storage.from(PROOF_BUCKET).createSignedUrl(path, 600);
+    if (e || !data?.signedUrl) return setError(e?.message || "Could not open the proof photo.");
+    window.open(data.signedUrl, "_blank", "noopener");
   }
 
   async function removeExpense(expense: Expense) {
@@ -382,7 +432,18 @@ export default function MoneyPage() {
                     <option>Cash</option>
                     <option>GCash</option>
                     <option>Bank</option>
+                    <option>Others</option>
                   </select>
+                </label>
+                {expFrom === "Others" && (
+                  <label className={styles.field}>
+                    Paid with
+                    <input value={expFromNote} maxLength={60} onChange={(e) => setExpFromNote(e.target.value)} placeholder="e.g. Atome, credit card" />
+                  </label>
+                )}
+                <label className={styles.field}>
+                  Proof (photo)
+                  <input key={proofKey} type="file" accept="image/*" onChange={(e) => setExpProof(e.target.files?.[0] || null)} />
                 </label>
                 <button className={styles.btnPrimary} disabled={busy} onClick={() => void saveExpense()}>
                   Add
@@ -417,7 +478,17 @@ export default function MoneyPage() {
                             {x.description}
                             {x.voided_at && <div className={styles.muted} style={{ textDecoration: "none" }}>Removed: {x.void_reason}</div>}
                           </td>
-                          <td>{x.paid_from}</td>
+                          <td>
+                            {x.paid_from}
+                            {x.paid_from_note ? ` (${x.paid_from_note})` : ""}
+                            {x.proof_path && (
+                              <div>
+                                <button className={styles.btn} onClick={() => void openProof(x.proof_path!)}>
+                                  Proof
+                                </button>
+                              </div>
+                            )}
+                          </td>
                           <td className={styles.right}>{formatPeso(x.amount)}</td>
                           <td className={styles.right}>
                             {!x.voided_at && (

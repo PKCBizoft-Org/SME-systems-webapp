@@ -13,7 +13,7 @@ import { BarcodeScanner, findByCode } from './BarcodeScanner'
 // Types
 // ---------------------------------------------------------------------------
 
-type Category = 'cable' | 'connector' | 'network_device' | 'tool' | 'accessory' | 'other'
+type Category = 'cable' | 'connector' | 'network_device' | 'router_onu' | 'network_switch' | 'tool' | 'accessory' | 'other'
 type Unit = 'pc' | 'm' | 'roll' | 'box' | 'set' | 'pack'
 type MovementType = 'stock_in' | 'installation_use' | 'return' | 'stock_out' | 'adjustment' | 'damaged'
 
@@ -84,16 +84,29 @@ type Modal =
   | { kind: 'kits' }
   | { kind: 'bulk' }
   | { kind: 'photos'; move: Movement }
+  | { kind: 'serials'; item: Item }
   | null
 
 const CATEGORIES: { value: Category; label: string; icon: string }[] = [
   { value: 'cable', label: 'Cable & wire', icon: '🔌' },
   { value: 'connector', label: 'Connectors', icon: '🔗' },
   { value: 'network_device', label: 'Network devices', icon: '📡' },
+  { value: 'router_onu', label: 'Router / ONU', icon: '📶' },
+  { value: 'network_switch', label: 'Network switches', icon: '🔀' },
   { value: 'tool', label: 'Tools', icon: '🛠️' },
   { value: 'accessory', label: 'Accessories', icon: '📎' },
   { value: 'other', label: 'Other', icon: '📦' },
 ]
+
+// Routers/ONUs and switches are tracked one unit at a time by serial number.
+const SERIAL_CATEGORIES: string[] = ['router_onu', 'network_switch']
+const isSerialCategory = (value: string) => SERIAL_CATEGORIES.includes(value)
+
+// Letters and numbers only; labels often carry a prefix like "SN:".
+function cleanSerial(raw: string) {
+  const value = raw.trim().replace(/^(s\/?n|serial( number)?)\s*[:#-]?\s*/i, '')
+  return value.replace(/\s+/g, '').toUpperCase().slice(0, 64)
+}
 
 const UNITS: { value: Unit; label: string }[] = [
   { value: 'pc', label: 'pieces' },
@@ -675,6 +688,15 @@ export default function InventoryPage() {
                                       >
                                         Use
                                       </button>
+                                      {isSerialCategory(item.category) && (
+                                        <button
+                                          type="button"
+                                          className={`${styles.btn} ${styles.btnSmall}`}
+                                          onClick={() => setModal({ kind: 'serials', item })}
+                                        >
+                                          Serials
+                                        </button>
+                                      )}
                                       {isAdmin && (
                                         <button
                                           type="button"
@@ -837,6 +859,8 @@ export default function InventoryPage() {
           onClose={() => setModal(null)}
         />
       )}
+
+      {modal?.kind === 'serials' && <SerialsModal item={modal.item} onClose={() => setModal(null)} />}
 
       {modal?.kind === 'move' && (
         <MoveModal
@@ -1519,6 +1543,93 @@ function KitsModal({
   )
 }
 
+const SERIAL_STATUS: Record<string, { label: string; tone: string }> = {
+  in_stock: { label: 'In stock', tone: 'var(--good)' },
+  deployed: { label: 'Installed', tone: 'var(--accent, #22d3ee)' },
+  returned: { label: 'Returned from client', tone: 'var(--warn)' },
+  damaged: { label: 'Damaged', tone: 'var(--bad)' },
+  removed: { label: 'Removed', tone: 'inherit' },
+}
+
+type SerialRow = {
+  serial: string
+  status: string
+  received_at: string
+  deployed_at: string | null
+  clients: { customer_name: string | null } | { customer_name: string | null }[] | null
+}
+
+// Every unit of a router/ONU or switch, where it is now.
+function SerialsModal({ item, onClose }: { item: Item; onClose: () => void }) {
+  const supabase = useMemo(() => createClient(), [])
+  const [rows, setRows] = useState<SerialRow[] | null>(null)
+  const [error, setError] = useState('')
+  const [filter, setFilter] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    void supabase
+      .from('inventory_serials')
+      .select('serial, status, received_at, deployed_at, clients(customer_name)')
+      .eq('item_id', item.id)
+      .order('received_at', { ascending: false })
+      .limit(1000)
+      .then(({ data, error: e }) => {
+        if (cancelled) return
+        if (e) setError(e.message)
+        else setRows((data || []) as SerialRow[])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [item.id, supabase])
+
+  const shown = (rows || []).filter((r) => !filter || r.serial.includes(filter.trim().toUpperCase()))
+  const counts = (rows || []).reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.status]: (acc[r.status] || 0) + 1 }), {})
+  const clientName = (r: SerialRow) => (Array.isArray(r.clients) ? r.clients[0]?.customer_name : r.clients?.customer_name) || ''
+
+  return (
+    <ModalShell title={`Serial numbers · ${item.name}`} subtitle="Each unit received, and where it is now." onClose={onClose}>
+      <div className={styles.form}>
+        {error && <div className={styles.formError} role="alert">{error}</div>}
+        {rows === null && !error ? (
+          <p className={styles.hint}>Loading…</p>
+        ) : (
+          <>
+            <p className={styles.hint}>
+              {Object.keys(SERIAL_STATUS).filter((k) => counts[k]).map((k) => `${SERIAL_STATUS[k].label}: ${counts[k]}`).join(' · ') || 'No serial numbers yet. Receive stock to add them.'}
+            </p>
+            {(rows || []).length > 0 && (
+              <input className={styles.input} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search a serial number" aria-label="Search a serial number" />
+            )}
+            <div className={styles.tableWrap} style={{ maxHeight: 380, overflow: 'auto' }}>
+              <table className={styles.table}>
+                <tbody>
+                  {shown.map((r) => (
+                    <tr key={r.serial}>
+                      <td><code>{r.serial}</code></td>
+                      <td>
+                        <span style={{ color: SERIAL_STATUS[r.status]?.tone, fontWeight: 700 }}>{SERIAL_STATUS[r.status]?.label || r.status}</span>
+                        {clientName(r) && <div className={styles.itemSub}>{clientName(r)}</div>}
+                      </td>
+                      <td className={styles.itemSub}>
+                        {new Date(r.deployed_at || r.received_at).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+        <div className={styles.formFooter}>
+          <button type="button" className={styles.btn} onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </ModalShell>
+  )
+}
+
 function MoveModal({
   item,
   initialType,
@@ -1551,14 +1662,60 @@ function MoveModal({
   const [damagedQty, setDamagedQty] = useState('')
   const [photos, setPhotos] = useState<ReceivingFiles>(noPhotos)
   const [scanning, setScanning] = useState(false)
+  const [scanFor, setScanFor] = useState<'item' | 'serial'>('item')
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState('')
+  // Serial-tracked items (routers/ONUs, switches): one serial per unit.
+  const [serials, setSerials] = useState<string[]>([])
+  const [serialInput, setSerialInput] = useState('')
+  const [brokenSerials, setBrokenSerials] = useState<string[]>([])
+  const [picked, setPicked] = useState<string[]>([])
+  const [loadedStock, setLoadedStock] = useState<{ itemId: string; serials: string[] } | null>(null)
 
   const selected = items.find((i) => i.id === itemId) || null
   const receiving = type === 'stock_in'
-  const counted = Number(quantity)
+  const serialItem = Boolean(selected && isSerialCategory(selected.category))
+  const scanSerials = serialItem && receiving
+  const pickSerials = serialItem && (type === 'damaged' || type === 'stock_out')
+  const counted = scanSerials ? serials.length : Number(quantity)
   const onReceipt = Number(expected)
-  const compared = quantity.trim() !== '' && expected.trim() !== '' && Number.isFinite(counted) && Number.isFinite(onReceipt)
+  const compared = (scanSerials ? serials.length > 0 : quantity.trim() !== '') && expected.trim() !== '' && Number.isFinite(counted) && Number.isFinite(onReceipt)
+
+  // Writing off or removing units of a serial item: list the ones in stock to tick.
+  useEffect(() => {
+    if (!pickSerials || !itemId) return
+    let cancelled = false
+    void supabase
+      .from('inventory_serials')
+      .select('serial')
+      .eq('item_id', itemId)
+      .eq('status', 'in_stock')
+      .order('serial')
+      .then(({ data }) => {
+        if (!cancelled) setLoadedStock({ itemId, serials: (data || []).map((r) => String(r.serial)) })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [pickSerials, itemId, supabase])
+  const stockSerials = loadedStock?.itemId === itemId ? loadedStock.serials : null
+  const pickedHere = picked.filter((s) => stockSerials?.includes(s))
+
+  function chooseItem(id: string) {
+    setItemId(id)
+    setSerials([])
+    setBrokenSerials([])
+    setPicked([])
+  }
+
+  function addSerial(raw: string) {
+    const value = cleanSerial(raw)
+    if (value.length < 3) return setFormError('A serial number has at least 3 characters.')
+    if (serials.includes(value)) return setFormError(`${value} is already in the list.`)
+    setSerials((current) => [...current, value])
+    setSerialInput('')
+    setFormError('')
+  }
   const gap = compared ? counted - onReceipt : 0
   const needsClient = type === 'installation_use'
   const optionalClient = type === 'return'
@@ -1568,7 +1725,9 @@ function MoveModal({
     setFormError('')
 
     if (!selected) return setFormError('Choose an item.')
-    const qty = Number(quantity)
+    if (scanSerials && serials.length === 0) return setFormError('Scan or type the serial number of each unit.')
+    if (pickSerials && pickedHere.length === 0) return setFormError('Tick the serial number of each unit.')
+    const qty = scanSerials ? serials.length : pickSerials ? pickedHere.length : Number(quantity)
     if (!Number.isFinite(qty) || qty <= 0) return setFormError('Enter a quantity greater than zero.')
     if (needsClient && !clientId) return setFormError('Select the client installation these materials were used on.')
     if (receiving) {
@@ -1578,7 +1737,8 @@ function MoveModal({
       if (gap !== 0 && !notes.trim()) return setFormError('The count does not match the receipt. Explain what happened in Notes.')
       if (missingPhotos(photos)) return setFormError(missingPhotos(photos))
     }
-    const broken = receiving && damagedQty.trim() !== '' ? Number(damagedQty) : 0
+    const brokenList = scanSerials ? brokenSerials.filter((s) => serials.includes(s)) : []
+    const broken = scanSerials ? brokenList.length : receiving && damagedQty.trim() !== '' ? Number(damagedQty) : 0
     if (!Number.isFinite(broken) || broken < 0) return setFormError('Enter how many arrived damaged, or leave it empty.')
     if (broken > qty) return setFormError('Damaged cannot be more than what was received.')
     if ((type === 'damaged' || broken > 0) && !notes.trim()) return setFormError('Say what is damaged and how in Notes.')
@@ -1605,6 +1765,7 @@ function MoveModal({
         notes: notes.trim() || null,
         created_by_email: email || null,
         ...proof,
+        ...(scanSerials ? { serials } : pickSerials ? { serials: pickedHere } : {}),
       }))
       if (!error && broken > 0) {
         ;({ error } = await supabase.from('inventory_movements').insert({
@@ -1614,6 +1775,7 @@ function MoveModal({
           reference: reference.trim() || null,
           notes: `Damaged on arrival: ${notes.trim()}`,
           created_by_email: email || null,
+          ...(brokenList.length ? { serials: brokenList } : {}),
         }))
         if (error) error = { message: `Received, but the damaged count was not saved: ${error.message}. Record it as Damaged.` }
       }
@@ -1646,7 +1808,7 @@ function MoveModal({
           <ReceivingSteps
             done={[
               Boolean(selected),
-              quantity.trim() !== '' && counted > 0,
+              counted > 0,
               compared,
               !missingPhotos(photos),
             ]}
@@ -1665,23 +1827,24 @@ function MoveModal({
         <div className={styles.field}>
           <label className={styles.label} htmlFor="mv-item">Item</label>
           <div style={{ display: 'flex', gap: 8 }}>
-            <select id="mv-item" className={`${styles.select} ${styles.input}`} style={{ flex: 1, minWidth: 0 }} value={itemId} onChange={(e) => setItemId(e.target.value)}>
+            <select id="mv-item" className={`${styles.select} ${styles.input}`} style={{ flex: 1, minWidth: 0 }} value={itemId} onChange={(e) => chooseItem(e.target.value)}>
               {items.map((i) => (
                 <option key={i.id} value={i.id}>
                   {i.name} — {fmtQty(num(i.quantity_on_hand))} {unitLabel(i.unit)}
                 </option>
               ))}
             </select>
-            <button type="button" className={styles.btn} onClick={() => setScanning(true)}>📷 Scan</button>
+            <button type="button" className={styles.btn} onClick={() => { setScanFor('item'); setScanning(true) }}>📷 Scan</button>
           </div>
         </div>
         {scanning && (
           <BarcodeScanner
             onDetected={(code) => {
               setScanning(false)
+              if (scanFor === 'serial') return addSerial(code)
               const found = findByCode(items, code)
               if (found) {
-                setItemId(found.id)
+                chooseItem(found.id)
                 setFormError('')
               } else setFormError(`No item has the barcode ${code}. Add it to the item first.`)
             }}
@@ -1690,13 +1853,20 @@ function MoveModal({
         )}
 
         <div className={styles.row}>
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="mv-qty">
-              {receiving ? 'Actually received (count it)' : 'Quantity'}
-              {selected ? ` (${unitLabel(selected.unit)})` : ''}
-            </label>
-            <input id="mv-qty" className={styles.input} type="number" min="0" step="any" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="0" autoFocus />
-          </div>
+          {scanSerials || pickSerials ? (
+            <div className={styles.field}>
+              <span className={styles.label}>{scanSerials ? 'Units received (one per serial)' : 'Units picked'}</span>
+              <strong style={{ fontSize: 20 }}>{scanSerials ? serials.length : pickedHere.length}</strong>
+            </div>
+          ) : (
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor="mv-qty">
+                {receiving ? 'Actually received (count it)' : 'Quantity'}
+                {selected ? ` (${unitLabel(selected.unit)})` : ''}
+              </label>
+              <input id="mv-qty" className={styles.input} type="number" min="0" step="any" inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} placeholder="0" autoFocus />
+            </div>
+          )}
           {type === 'adjustment' ? (
             <div className={styles.field}>
               <label className={styles.label} htmlFor="mv-dir">Direction</label>
@@ -1713,6 +1883,87 @@ function MoveModal({
           )}
         </div>
 
+        {scanSerials && (
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="mv-serial">Serial numbers — scan or type one per unit</label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                id="mv-serial"
+                className={styles.input}
+                style={{ flex: 1, minWidth: 0 }}
+                value={serialInput}
+                onChange={(e) => setSerialInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    addSerial(serialInput)
+                  }
+                }}
+                placeholder="e.g. ZTEGC1234567, then Enter"
+                autoComplete="off"
+                autoFocus
+              />
+              <button type="button" className={styles.btn} onClick={() => addSerial(serialInput)}>Add</button>
+              <button type="button" className={styles.btn} onClick={() => { setScanFor('serial'); setScanning(true) }}>📷 Scan</button>
+            </div>
+            <span className={styles.hint}>A barcode gun works too: scan into the box and it adds on Enter. Tick “damaged” for a unit that arrived broken.</span>
+            {serials.length > 0 && (
+              <ol style={{ margin: '6px 0 0', paddingLeft: 22, display: 'grid', gap: 4 }}>
+                {serials.map((s) => (
+                  <li key={s}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <code style={{ flex: 1, wordBreak: 'break-all' }}>{s}</code>
+                      <label style={{ fontSize: 12, display: 'flex', gap: 4, alignItems: 'center' }}>
+                        <input
+                          type="checkbox"
+                          checked={brokenSerials.includes(s)}
+                          onChange={(e) => setBrokenSerials((current) => (e.target.checked ? [...current, s] : current.filter((x) => x !== s)))}
+                        />
+                        damaged
+                      </label>
+                      <button
+                        type="button"
+                        className={`${styles.btn} ${styles.btnSmall}`}
+                        aria-label={`Remove ${s}`}
+                        onClick={() => {
+                          setSerials((current) => current.filter((x) => x !== s))
+                          setBrokenSerials((current) => current.filter((x) => x !== s))
+                        }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        )}
+
+        {pickSerials && (
+          <div className={styles.field}>
+            <span className={styles.label}>Which units? Tick their serial numbers</span>
+            {stockSerials === null ? (
+              <span className={styles.hint}>Loading serial numbers…</span>
+            ) : stockSerials.length === 0 ? (
+              <span className={styles.hint}>No unit of this item is in stock with a serial number.</span>
+            ) : (
+              <div style={{ display: 'grid', gap: 4, maxHeight: 220, overflow: 'auto' }}>
+                {stockSerials.map((s) => (
+                  <label key={s} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <input
+                      type="checkbox"
+                      checked={picked.includes(s)}
+                      onChange={(e) => setPicked((current) => (e.target.checked ? [...current, s] : current.filter((x) => x !== s)))}
+                    />
+                    <code>{s}</code>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {receiving && (
           <div className={styles.field}>
             <label className={styles.label} htmlFor="mv-expected">Quantity on the receipt</label>
@@ -1727,7 +1978,7 @@ function MoveModal({
           </div>
         )}
 
-        {receiving && (
+        {receiving && !scanSerials && (
           <div className={styles.field}>
             <label className={styles.label} htmlFor="mv-damaged">Of those, arrived damaged (optional)</label>
             <input id="mv-damaged" className={styles.input} type="number" min="0" step="any" inputMode="decimal" value={damagedQty} onChange={(e) => setDamagedQty(e.target.value)} placeholder="0" />
@@ -1825,6 +2076,10 @@ function BulkModal({
     }
     const received = entries.filter((entry) => entry.qty > 0)
     if (received.length === 0) return setFormError('Type a quantity next to at least one item.')
+    const serialOne = received.find((entry) => isSerialCategory(entry.item.category))
+    if (serialOne) {
+      return setFormError(`${serialOne.item.name} needs a serial number per unit. Receive it on its own with + Receive.`)
+    }
     const noReceipt = received.find((entry) => {
       const value = Number(expected[entry.item.id])
       return (expected[entry.item.id] ?? '').trim() === '' || !Number.isFinite(value) || value < 0
@@ -1869,6 +2124,9 @@ function BulkModal({
     for (const row of filled) {
       const qty = row.qty.trim() === '' ? 0 : Number(row.qty)
       const reorder = row.reorder.trim() === '' ? 0 : Number(row.reorder)
+      if (qty > 0 && isSerialCategory(row.category)) {
+        return setFormError(`"${row.name.trim()}" is a router/ONU or switch: add it with 0, then receive it with + Receive and scan each serial.`)
+      }
       if (!Number.isFinite(qty) || qty < 0 || !Number.isFinite(reorder) || reorder < 0) {
         return setFormError(`Check the numbers on "${row.name.trim()}".`)
       }
