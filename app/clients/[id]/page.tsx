@@ -15,6 +15,7 @@ import {
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabaseClient";
+import AdminReferrerBox from "@/app/components/AdminReferrerBox";
 import { ClientMaterials } from "../../components/ClientMaterials";
 import { formatDate, formatPeso } from "@/lib/format";
 import { planLabel, usePlanCatalog } from "@/lib/plans";
@@ -28,6 +29,7 @@ type LeafletRuntime = any;
 
 type Client = {
   id: string;
+  tenant_id?: string | null;
   customer_name: string;
   install_date: string;
   plan_name: string;
@@ -1356,6 +1358,7 @@ export default function ClientDetailPage() {
             <div className="controlStack">
               <StatusReadout label="Installation" readout={installationReadout(client.installation_status)} />
               <StatusReadout label="Billing standing" readout={standingReadout(client, billing)} />
+              {!techOnly && <AdminReferrerBox clientId={client.id} tenantId={client.tenant_id ?? null} />}
             </div>
           </article>
         </section>
