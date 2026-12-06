@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../../lib/supabaseClient";
 import { formatDate } from "@/lib/format";
+import { adminDelete } from "@/lib/adminDelete";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "../verification/verification.module.css";
@@ -637,7 +638,19 @@ export default function MessengerStaffPage() {
                       <button
                         className={styles.reject}
                         disabled={busy === t.id}
-                        onClick={() => void act(t.id, { action: "forget", phraseId: t.id }, `Forgot "${t.phrase}".`)}
+                        onClick={async () => {
+                          const done = await adminDelete({
+                            kind: "phrase",
+                            id: t.id,
+                            title: `Forget "${t.phrase}"?`,
+                            message: "The bot stops recognising this phrase. An admin password is needed.",
+                            confirmLabel: "Forget",
+                          });
+                          if (done) {
+                            setNotice(`Forgot "${t.phrase}".`);
+                            await load(tab);
+                          }
+                        }}
                       >
                         Forget
                       </button>

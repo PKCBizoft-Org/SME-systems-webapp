@@ -241,13 +241,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true })
   }
 
-  if (action === 'forget') {
-    const id = clean(body.phraseId, 64)
-    const { data: row } = await db.from('messenger_bot_phrases').select('tenant_id').eq('id', id).maybeSingle()
-    if (!row || !tenants.includes(row.tenant_id)) return NextResponse.json({ error: 'Phrase not found.' }, { status: 404 })
-    await db.from('messenger_bot_phrases').delete().eq('id', id)
-    return NextResponse.json({ ok: true })
-  }
+  // 'forget' moved to /api/admin/delete: deleting needs the admin password.
 
   return NextResponse.json({ error: 'Unknown action.' }, { status: 400 })
 }

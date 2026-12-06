@@ -7,6 +7,7 @@ import { PkcLoader } from '../components/PkcLoader'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabaseClient'
 import { StaffVerification } from '../components/StaffVerification'
+import { adminDelete } from '@/lib/adminDelete'
 import { EMPTY_LOCATION, LocationFields, LocationValue } from '../components/LocationFields'
 
 
@@ -619,6 +620,29 @@ export default function UsersPage() {
                       Deactivate
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="miniButton danger"
+                    disabled={busyUserId === u.id}
+                    onClick={async () => {
+                      if (!tenantId) return
+                      const done = await adminDelete({
+                        kind: 'staff',
+                        id: u.id,
+                        tenantId,
+                        title: `Remove ${u.email}?`,
+                        message:
+                          'They are taken off this business and lose access to it. Their past records (jobs, payments, attendance) stay. If they work for no other business, their sign-in is blocked too.',
+                        confirmLabel: 'Remove',
+                      })
+                      if (done) {
+                        setRowNotice(`${u.email} was removed.`)
+                        await loadUsers(tenantId)
+                      }
+                    }}
+                  >
+                    Remove
+                  </button>
                 </span>
               </div>
             ))

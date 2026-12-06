@@ -8,6 +8,7 @@ import { TimeClock } from '@/app/components/TimeClock'
 import { StaffMotion } from '../components/StaffMotion'
 import styles from './inventory.module.css'
 import { BarcodeScanner, findByCode } from './BarcodeScanner'
+import { adminDelete } from '@/lib/adminDelete'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -385,6 +386,20 @@ export default function InventoryPage() {
   }
 
   async function setArchived(item: Item, archived: boolean) {
+    // Removing needs the admin password (server); restoring stays a plain admin action.
+    if (archived) {
+      const done = await adminDelete({
+        kind: 'item',
+        id: item.id,
+        title: `Remove ${item.name}?`,
+        message: 'It disappears from stock lists. Its history is kept, and an admin can restore it under Removed.',
+        confirmLabel: 'Remove',
+      })
+      if (!done) return
+      setNotice(`${item.name} removed (history kept).`)
+      load(true)
+      return
+    }
     const { error: updateError } = await supabase
       .from('inventory_items')
       .update({ is_active: !archived })
@@ -1362,7 +1377,7 @@ function ItemModal({
               type="button"
               className={`${styles.btn} ${styles.btnDanger}`}
               onClick={() => {
-                if (window.confirm('Remove this item? It disappears from stock lists. Its history is kept, and an admin can restore it under Removed.')) onArchive()
+                onArchive()
               }}
               disabled={busy}
             >
@@ -1437,10 +1452,13 @@ function KitsModal({
   }
 
   async function remove(kit: Kit) {
-    if (!window.confirm(`Delete the kit "${kit.name}"?`)) return
-    const { error } = await supabase.from('inventory_kits').delete().eq('id', kit.id)
-    if (error) return setFormError(error.message)
-    onChanged(`Kit "${kit.name}" deleted.`)
+    const done = await adminDelete({
+      kind: 'kit',
+      id: kit.id,
+      title: `Delete the kit "${kit.name}"?`,
+      message: 'The kit is deleted for good. Stock items are not affected.',
+    })
+    if (done) onChanged(`Kit "${kit.name}" deleted.`)
   }
 
   return (

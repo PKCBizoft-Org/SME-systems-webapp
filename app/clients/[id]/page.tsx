@@ -17,6 +17,7 @@ import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabaseClient";
 import AdminReferrerBox from "@/app/components/AdminReferrerBox";
 import LinesBox from "./LinesBox";
+import { adminDelete } from "@/lib/adminDelete";
 import { ClientMaterials } from "../../components/ClientMaterials";
 import { formatDate, formatPeso } from "@/lib/format";
 import { planLabel, usePlanCatalog } from "@/lib/plans";
@@ -29,6 +30,8 @@ import { useBusinessName } from "@/app/components/useBusinessName";
 type LeafletRuntime = any;
 
 type Client = {
+  removed_at?: string | null;
+  removed_by?: string | null;
   id: string;
   tenant_id?: string | null;
   customer_name: string;
@@ -191,6 +194,7 @@ export default function ClientDetailPage() {
   const [client, setClient] = useState<Client | null>(null);
   // A technician (without admin) sees the record, not the money, and cannot edit details.
   const [techOnly, setTechOnly] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [billing, setBilling] = useState<Billing[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
@@ -348,6 +352,7 @@ export default function ClientDetailPage() {
         return;
       }
       setTechOnly(roles.includes("technician") && !roles.includes("admin"));
+      setIsAdmin(roles.includes("admin"));
 
       const { data: clientData, error: clientError } = await supabase
         .from("clients")
@@ -847,17 +852,14 @@ export default function ClientDetailPage() {
   };
 
   const deleteSitePhoto = async (photo: SitePhoto) => {
-    if (!window.confirm("Delete this site photo?")) return;
     setDeletingId(photo.id);
-    const supabase = createClient();
-    await supabase.storage.from(BUCKET).remove([photo.storage_path]);
-    const { error: deleteError } = await supabase
-      .from("client_site_photos")
-      .delete()
-      .eq("id", photo.id);
-    if (deleteError)
-      setNotice(`Could not delete photo: ${deleteError.message}`);
-    else setSitePhotos((p) => p.filter((x) => x.id !== photo.id));
+    const done = await adminDelete({
+      kind: "site_photo",
+      id: photo.id,
+      title: "Delete this site photo?",
+      message: "The photo is deleted for good.",
+    });
+    if (done) setSitePhotos((p) => p.filter((x) => x.id !== photo.id));
     setDeletingId(null);
   };
 
@@ -966,19 +968,43 @@ export default function ClientDetailPage() {
   };
 
   const deleteRepair = async (repair: Repair) => {
-    if (!window.confirm("Delete this repair record and its photos?")) return;
     setDeletingId(repair.id);
-    const supabase = createClient();
-    for (const photo of repair.photos)
-      await supabase.storage.from(BUCKET).remove([photo.storage_path]);
-    const { error: deleteError } = await supabase
-      .from("repair_records")
-      .delete()
-      .eq("id", repair.id);
-    if (deleteError)
-      setNotice(`Could not delete repair: ${deleteError.message}`);
-    else setRepairs((p) => p.filter((x) => x.id !== repair.id));
+    const done = await adminDelete({
+      kind: "repair",
+      id: repair.id,
+      title: "Delete this repair record?",
+      message: "The repair record and its photos are deleted for good.",
+    });
+    if (done) setRepairs((p) => p.filter((x) => x.id !== repair.id));
     setDeletingId(null);
+  };
+
+  // Remove this customer (admin, with the admin password). No bills or payments: deleted
+  // for good. Otherwise hidden from lists with billing stopped, history kept, restorable.
+  const removeCustomer = async () => {
+    if (!client) return;
+    const done = await adminDelete({
+      kind: "customer",
+      id: client.id,
+      title: `Remove ${client.account_id ?? "this customer"}?`,
+      message:
+        "If this record has no bills or payments (for example a duplicate), it is deleted for good. Otherwise it is removed: hidden from lists, billing stops, and its history is kept so an admin can restore it.",
+      confirmLabel: "Remove",
+    });
+    if (!done) return;
+    if (done.result === "deleted") router.push("/clients");
+    else window.location.reload();
+  };
+  const restoreCustomer = async () => {
+    if (!client) return;
+    const done = await adminDelete({
+      kind: "restore_customer",
+      id: client.id,
+      title: `Restore ${client.account_id ?? "this customer"}?`,
+      message: "The customer shows in lists again. Their status stays Terminated / Inactive until you change it.",
+      confirmLabel: "Restore",
+    });
+    if (done) window.location.reload();
   };
 
   const totals = useMemo(
@@ -1262,6 +1288,19 @@ export default function ClientDetailPage() {
           </div>
         </section>
 
+        {client.removed_at && (
+          <div className="notice" role="status">
+            <span>
+              Removed on {new Date(client.removed_at).toLocaleDateString()} by {client.removed_by ?? "an admin"}. Hidden from lists; billing stopped.
+            </span>
+            {isAdmin && (
+              <button type="button" className="button" onClick={restoreCustomer}>
+                Restore
+              </button>
+            )}
+          </div>
+        )}
+
         <LinesBox clientId={client.id} />
 
         <nav className="recordTabs" role="tablist" aria-label="Customer record sections">
@@ -1362,6 +1401,17 @@ export default function ClientDetailPage() {
               <StatusReadout label="Installation" readout={installationReadout(client.installation_status)} />
               <StatusReadout label="Billing standing" readout={standingReadout(client, billing)} />
               {!techOnly && <AdminReferrerBox clientId={client.id} tenantId={client.tenant_id ?? null} />}
+              {isAdmin && !client.removed_at && (
+                <div className="statusControl">
+                  <div>
+                    <span>Remove customer</span>
+                    <small>For duplicates or customers who left. Needs the admin password.</small>
+                  </div>
+                  <button type="button" className="button" onClick={removeCustomer}>
+                    Remove
+                  </button>
+                </div>
+              )}
             </div>
           </article>
         </section>

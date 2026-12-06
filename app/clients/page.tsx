@@ -13,6 +13,7 @@ import { useBusinessName } from "@/app/components/useBusinessName";
 
 type Client = {
   id: string
+  removed_at?: string | null
   tenant_id: string | null
   customer_name: string | null
   install_date: string | null
@@ -161,6 +162,8 @@ export default function ClientsPage() {
   const [currentPage, setCurrentPage] = useState(1)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [bulkMessage, setBulkMessage] = useState('')
+  // Removed customers (admin "Remove" with history kept) stay out of the list unless asked for.
+  const [showRemoved, setShowRemoved] = useState(false)
 
   const supabase = useMemo(() => createClient(), [])
 
@@ -367,8 +370,10 @@ export default function ClientsPage() {
   // FILTER, SORT, & WHATEVER
   // ------------------------------------------------------------
 
+  const removedCount = useMemo(() => clients.filter((c) => c.removed_at).length, [clients])
   const filteredClients = useMemo(() => {
     return clients.filter((client) => {
+      if (Boolean(client.removed_at) !== showRemoved) return false
       const searchableText = [
         client.customer_name,
         client.account_id,
@@ -403,7 +408,7 @@ export default function ClientsPage() {
 
       return true
     })
-  }, [clients, filters])
+  }, [clients, filters, showRemoved])
 
   const sortedClients = useMemo(() => {
     const result = [...filteredClients]
@@ -711,6 +716,11 @@ export default function ClientsPage() {
             </div>
 
             <div className="filterHeaderActions">
+              {(removedCount > 0 || showRemoved) && (
+                <button type="button" className="clearButton" onClick={() => setShowRemoved((v) => !v)}>
+                  {showRemoved ? 'Back to customers' : `Show removed (${removedCount})`}
+                </button>
+              )}
               {activeFilterCount > 0 && (
                 <button
                   type="button"
