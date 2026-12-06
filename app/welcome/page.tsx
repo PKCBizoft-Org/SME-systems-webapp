@@ -33,7 +33,7 @@ export default function WelcomePage() {
         window.location.replace(home);
         return;
       }
-      const { data: client } = await supabase.from("clients").select("customer_name").eq("user_id", user.id).maybeSingle();
+      const { data: client } = await supabase.from("clients").select("customer_name").eq("user_id", user.id).limit(1).maybeSingle();
       if (cancelled) return;
       const fullName = (client?.customer_name || (user.user_metadata?.full_name as string | undefined) || "").trim();
       setName(fullName ? fullName.split(/\s+/)[0] : null);
