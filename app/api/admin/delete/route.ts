@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getCaller } from '@/lib/serverSecurity'
+import { getCaller, isSessionVerified } from '@/lib/serverSecurity'
 import { verifyAdminPassword } from '@/lib/adminPassword'
 
 // Every delete or remove in the web app comes here (PKC 2026-12-06): the admin types
@@ -15,6 +15,7 @@ const str = (value: unknown, max = 80) => (typeof value === 'string' ? value.tri
 export async function POST(request: NextRequest) {
   const caller = await getCaller(request)
   if (!caller) return bad('Your session is invalid or expired.', 401)
+  if (!(await isSessionVerified(caller))) return bad('Finish signing in (email code and secondary password) first.', 403)
   const db = caller.admin
 
   const body = await request.json().catch(() => ({}))
@@ -136,8 +137,14 @@ export async function POST(request: NextRequest) {
       const { data: target } = await db.auth.admin.getUserById(id)
       const { error } = await db.from('tenant_users').delete().eq('tenant_id', tenantId).eq('user_id', id)
       if (error) return bad(error.message)
-      const { count: others } = await db.from('tenant_users').select('user_id', { count: 'exact', head: true }).eq('user_id', id)
-      if (!others) await db.auth.admin.updateUserById(id, { ban_duration: '876000h' })
+      // Block their sign-in only when this login is nothing else: not staff of another
+      // business, not a customer's app login, not a platform admin.
+      const [{ count: others }, { count: customer }, { count: platform }] = await Promise.all([
+        db.from('tenant_users').select('user_id', { count: 'exact', head: true }).eq('user_id', id),
+        db.from('clients').select('id', { count: 'exact', head: true }).eq('user_id', id),
+        db.from('platform_admins').select('user_id', { count: 'exact', head: true }).eq('user_id', id),
+      ])
+      if (!others && !customer && !platform) await db.auth.admin.updateUserById(id, { ban_duration: '876000h' })
       await logStaffAction('staff_removed', `${target?.user?.email ?? id} (${membership.role})`, id)
       return NextResponse.json({ ok: true })
     }

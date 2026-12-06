@@ -3,7 +3,6 @@ import { checkSecondary, type Caller } from '@/lib/serverSecurity'
 // The admin password asked before every delete is the admin's secondary password (the
 // one set at the last step of staff sign-in). Same lockout as sign-in: 5 wrong tries
 // lock it for 15 minutes.
-const MAX_ATTEMPTS = 5
 const LOCK_MINUTES = 15
 
 export type PasswordCheck = { ok: true } | { ok: false; error: string; status: number }
@@ -28,15 +27,9 @@ export async function verifyAdminPassword(caller: Caller, tenantId: string, pass
     return { ok: false, error: `Too many wrong attempts. Try again in ${LOCK_MINUTES} minutes.`, status: 429 }
   }
   if (!checkSecondary(password, security.secondary_hash)) {
-    const attempts = (security.failed_attempts || 0) + 1
-    const lock = attempts >= MAX_ATTEMPTS
-    await caller.admin
-      .from('staff_security')
-      .update({
-        failed_attempts: lock ? 0 : attempts,
-        locked_until: lock ? new Date(Date.now() + LOCK_MINUTES * 60_000).toISOString() : null,
-      })
-      .eq('user_id', caller.user.id)
+    // Counted in one database statement, so parallel wrong tries cannot slip past the lock.
+    const { data: fail } = await caller.admin.rpc('staff_password_failed', { p_user: caller.user.id })
+    const lock = Boolean((fail as { locked?: boolean } | null)?.locked)
     return {
       ok: false,
       error: lock ? `Too many wrong attempts. Locked for ${LOCK_MINUTES} minutes.` : 'Incorrect admin password.',

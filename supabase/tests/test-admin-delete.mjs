@@ -21,6 +21,7 @@ await applyMigrations(db, [
   '20261206150000_multi_line_accounts.sql',
   '20261206151000_multi_line_staff.sql',
   '20261206180000_admin_delete_with_password.sql',
+  '20261206190000_admin_delete_hardening.sql',
 ])
 await seed(db)
 
@@ -61,6 +62,19 @@ await t('a kit with items cannot be deleted directly, an empty half-built kit ca
 await t('the server (service role) can still delete', async () => {
   await db.exec(`set role service_role; delete from public.client_site_photos where id = 'd0000000-0000-0000-0000-000000000071'; reset role;`)
   eq((await one(`select count(*)::int n from public.client_site_photos`)).n, 0)
+})
+
+await t('kit items cannot be deleted directly (no way around the kit rule)', async () => {
+  await rejects(() => as(ADMIN, `delete from public.inventory_kit_items where kit_id = 'd0000000-0000-0000-0000-000000000081'`), /admin password/)
+})
+await t('wrong passwords are counted one by one and lock on the 5th', async () => {
+  await db.exec(`create table if not exists public.staff_security (user_id uuid primary key, secondary_hash text, failed_attempts integer default 0, locked_until timestamptz);
+    insert into public.staff_security (user_id, secondary_hash) values ('${ADMIN}', 'x') on conflict do nothing`)
+  const seen = []
+  for (let i = 0; i < 5; i++) seen.push((await one(`select public.staff_password_failed($1) r`, [ADMIN])).r)
+  eq(seen.map((r) => r.attempts).join(','), '1,2,3,4,5')
+  eq(seen[4].locked, true, 'locked on the 5th')
+  ok((await one(`select locked_until from public.staff_security where user_id = $1`, [ADMIN])).locked_until, 'lock time set')
 })
 
 section('2. Remove customer')
