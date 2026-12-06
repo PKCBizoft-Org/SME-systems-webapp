@@ -22,6 +22,7 @@ await applyMigrations(db, [
   '20261128100000_multi_business_referrals.sql',
   '20261128120000_billing_sms.sql',
   '20261128170000_sms_alerts.sql',
+  '20261206210000_billing_event_emails.sql',
 ])
 await seed(db)
 
@@ -121,6 +122,29 @@ await t('customers cannot call it or read the log', async () => {
   const f = (await q(`select has_function_privilege('authenticated', 'public.pending_billing_sms()', 'execute') x`))[0].x
   const tb = (await q(`select has_table_privilege('authenticated', 'public.sms_sent', 'select') x`))[0].x
   ok(!f && !tb, `function=${f} table=${tb}`)
+})
+
+section('7. The same alerts by email (backup when SMS credits run out)')
+const emailKinds = async () =>
+  (await q(`select kind, bill_ref, customer_email from public.pending_billing_event_emails() order by kind, bill_ref`))
+    .map((r) => `${r.kind}:${r.bill_ref}:${r.customer_email ? 'email' : '-'}`).join(',')
+await t('new bill, last grace day and disconnection are emailed, even with SMS off', async () => {
+  await db.exec(`update public.tenants set sms_enabled = false where id = '${ID.tenant}';
+    delete from public.sms_sent; delete from public.billing; update public.clients set disconnection_flag = false, installation_status = 'Installed';`)
+  await addBill(db, { client: ID.c1, billId: 'EM-NEW', amount: 750, dueOffset: 20, periodStartOffset: 0 })
+  await db.exec(`update public.billing set bill_date = ${today}, due_date = ${today} + 20 where bill_id = 'EM-NEW'`)
+  await addBill(db, { client: ID.c3, billId: 'EM-GRACE', amount: 750, dueOffset: -4, periodStartOffset: -34 })
+  await db.exec(`update public.billing set grace_until = ${today}, disconnect_date = ${today} + 1 where bill_id = 'EM-GRACE'`)
+  eq(await emailKinds(), 'bill_new:EM-NEW:email,grace_last:EM-GRACE:email')
+})
+await t('an emailed alert is not picked again', async () => {
+  const id = (await q(`select id from public.billing where bill_id = 'EM-NEW'`))[0].id
+  await db.query(`insert into public.billing_reminders_sent (billing_id, kind) values ($1, 'bill_new')`, [id])
+  eq(await emailKinds(), 'grace_last:EM-GRACE:email')
+})
+await t('no email on record: nothing', async () => {
+  await db.exec(`update public.clients set email = null where id = '${ID.c3}'`)
+  eq(await emailKinds(), '')
 })
 
 summary()

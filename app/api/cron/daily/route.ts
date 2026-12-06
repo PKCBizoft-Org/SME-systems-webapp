@@ -68,6 +68,40 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // The same billing alerts by email (new bill, last grace day, disconnection), so
+  // customers with an email still hear about them if SMS credits run out.
+  if (smtpConfigured()) {
+    const { data: eventRows, error: eventError } = await admin.rpc('pending_billing_event_emails')
+    if (eventError) {
+      console.error('pending_billing_event_emails failed:', eventError.message)
+    } else {
+      const rows = (eventRows || []) as {
+        billing_id: string
+        kind: string
+        customer_name: string | null
+        customer_email: string
+        amount: number
+        due_date: string | null
+        bill_ref: string | null
+      }[]
+      for (const row of rows.slice(0, Math.max(MAX_EMAILS_PER_RUN - sent - failed, 0))) {
+        try {
+          await sendReminderEmail(row.customer_email, row.kind, {
+            name: row.customer_name,
+            amount: row.amount,
+            due: row.due_date,
+            ref: row.bill_ref,
+          })
+          await admin.from('billing_reminders_sent').insert({ billing_id: row.billing_id, kind: row.kind })
+          sent += 1
+        } catch (err) {
+          failed += 1
+          console.error('Billing alert email failed:', err)
+        }
+      }
+    }
+  }
+
   // Billing texts (Semaphore): bill out, last grace day, disconnection notice.
   // Capped per run to protect the business's SMS credits; stops early when the
   // provider keeps failing (e.g. out of credits) and retries tomorrow.
