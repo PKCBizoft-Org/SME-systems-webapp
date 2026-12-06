@@ -6,6 +6,19 @@ const nextConfig: NextConfig = {
     formats: ["image/avif", "image/webp"],
     minimumCacheTTL: 60 * 60 * 24 * 30,
   },
+  // The customer app for iPhone (and any browser): the Expo web build of the phone app,
+  // copied into public/app/ from pkc-mobile (npm run export:web). Real files are served
+  // first; every other /app address opens the app, which picks the screen itself.
+  async rewrites() {
+    return {
+      beforeFiles: [],
+      afterFiles: [],
+      fallback: [
+        { source: "/app", destination: "/app/index.html" },
+        { source: "/app/:path*", destination: "/app/index.html" },
+      ],
+    };
+  },
   async headers() {
     return [
       {
