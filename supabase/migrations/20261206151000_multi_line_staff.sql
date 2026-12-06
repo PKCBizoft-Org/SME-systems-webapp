@@ -2,6 +2,22 @@
 -- referral functions on the holder line, referral reward once per customer, and pushes
 -- that name the line for customers with 2+ lines.
 
+-- True when the line got its app login from its customer (added, linked or taken by
+-- number) rather than signing up itself; unlinking such a line takes the login away.
+alter table public.clients add column if not exists login_from_link boolean not null default false;
+
+-- Two records belong to the same customer: same app login, or the same holder group.
+create or replace function public.same_customer(p_a uuid, p_b uuid)
+returns boolean language sql stable security definer set search_path to 'public' as $$
+  select exists (
+    select 1 from public.clients a, public.clients b
+    where a.id = p_a and b.id = p_b
+      and ((a.user_id is not null and a.user_id = b.user_id)
+           or coalesce(a.account_holder_id, a.id) = coalesce(b.account_holder_id, b.id))
+  )
+$$;
+revoke execute on function public.same_customer(uuid, uuid) from public, anon, authenticated;
+
 create or replace function public.actor_is_tenant_role(p_actor uuid, p_tenant uuid, p_roles text[])
 returns boolean language sql stable security definer set search_path to 'public' as $$
   select exists (select 1 from public.tenant_users tu
@@ -33,11 +49,12 @@ begin
 
   insert into public.clients (tenant_id, customer_name, mobile_number, email, user_id,
     referred_by_client_id, referred_by_staff_id, account_holder_id, line_label, area, address,
-    plan_name, billing_day, installation_status, account_status)
+    plan_name, billing_day, installation_status, account_status, login_from_link)
   values (src.tenant_id, src.customer_name, src.mobile_number, src.email, src.user_id,
     src.referred_by_client_id, src.referred_by_staff_id, coalesce(src.account_holder_id, src.id),
     nullif(btrim(coalesce(p_label, '')), ''), nullif(btrim(coalesce(p_area, '')), ''),
-    nullif(btrim(coalesce(p_address, '')), ''), p_plan, p_billing_day, 'For installation', 'Inactive')
+    nullif(btrim(coalesce(p_address, '')), ''), p_plan, p_billing_day, 'For installation', 'Inactive',
+    src.user_id is not null)
   returning * into v_new;
 
   select email into v_email from auth.users where id = p_actor;
@@ -74,13 +91,15 @@ begin
   perform set_config('app.bypass_client_guard', 'on', true);
   update public.clients
      set account_holder_id = h.id,
-         user_id = coalesce(ln.user_id, h.user_id)
+         user_id = coalesce(ln.user_id, h.user_id),
+         login_from_link = login_from_link or (ln.user_id is null and h.user_id is not null)
    where id = ln.id;
   -- lines that pointed to the linked record follow it
   update public.clients set account_holder_id = h.id where account_holder_id = ln.id;
   -- a holder that has no login yet gets the line's login
   if h.user_id is null and ln.user_id is not null then
-    update public.clients set user_id = ln.user_id where account_holder_id = h.id or id = h.id;
+    update public.clients set user_id = ln.user_id, login_from_link = true
+     where (account_holder_id = h.id or id = h.id) and id <> ln.id and user_id is null;
   end if;
   perform set_config('app.bypass_client_guard', 'off', true);
 
@@ -102,17 +121,13 @@ begin
   if not public.actor_is_tenant_role(p_actor, ln.tenant_id, array['admin']) then
     raise exception 'Only an admin can unlink lines.';
   end if;
-  -- The login came with the link when the line itself never signed in on its own:
-  -- that is when the holder has the same login and no audit says the line claimed it.
-  v_copied := ln.user_id is not null and ln.account_holder_id is not null
-    and exists (select 1 from public.audit_log a where a.client_id = ln.id and a.field_name = 'line_linked')
-    and exists (select 1 from public.clients h where h.id = ln.account_holder_id and h.user_id = ln.user_id)
-    and not exists (select 1 from public.audit_log a where a.client_id = ln.id and a.field_name = 'line_added');
+  v_copied := ln.login_from_link;
 
   perform set_config('app.bypass_client_guard', 'on', true);
   update public.clients
      set account_holder_id = null,
-         user_id = case when v_copied then null else user_id end
+         user_id = case when v_copied then null else user_id end,
+         login_from_link = false
    where id = ln.id;
   perform set_config('app.bypass_client_guard', 'off', true);
 
@@ -175,7 +190,7 @@ begin
   perform set_config('app.bypass_client_guard', 'on', true);
   foreach v_id in array p_targets[2:] loop
     update public.clients
-       set user_id = p_uid, account_holder_id = v_first
+       set user_id = p_uid, account_holder_id = v_first, login_from_link = true
      where id = v_id and user_id is null and tenant_id = v_tenant;
     if not found then raise exception 'Account not found.'; end if;
   end loop;
@@ -234,7 +249,7 @@ begin
     return jsonb_build_object('referrer_name', public.short_person_name(v_staff_name));
   end if;
 
-  if ref.id = me.id then
+  if ref.id = me.id or public.same_customer(ref.id, me.id) then
     raise exception 'You cannot use your own referral code.';
   end if;
 
@@ -391,8 +406,10 @@ begin
     return;
   end if;
 
-  -- The reward is once per customer: another line of the same customer already earned it.
-  if public.customer_already_rewarded(p_client_id) then
+  -- The reward is once per customer: another line of the same customer already earned it,
+  -- and nobody earns a reward from their own other line.
+  if public.customer_already_rewarded(p_client_id)
+     or (v_referrer is not null and public.same_customer(v_referrer, p_client_id)) then
     return;
   end if;
 

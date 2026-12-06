@@ -115,6 +115,22 @@ await t('unlink keeps a line that signed up itself', async () => {
   await db.exec(`update public.clients set account_holder_id = '${ID.c1}' where id = '${C4}'`)
 })
 
+await t('unlink takes the login away from a line that got it from the customer', async () => {
+  await db.query(`select public.admin_unlink_line_as($1, $2)`, [ADMIN, added.id])
+  eq((await one(`select user_id u from public.clients where id = $1`, [added.id])).u, null)
+})
+await t('cannot use the referral code of your own other line', async () => {
+  await db.exec(`delete from public.referral_rewards; delete from public.referrals;
+    update public.clients set installation_status = 'For installation', referred_by_client_id = null, referred_by_staff_id = null where id in ('${ID.c1}', '${C4}')`)
+  const code = (await one(`select referral_code from public.clients where id = $1`, [C4])).referral_code
+  await rejects(() => as(ID.u1, `select public.set_my_referrer($1)`, [code]), /own referral code/)
+  await db.exec(`update public.clients set installation_status = 'Installed' where id in ('${ID.c1}', '${C4}')`)
+})
+await t('no reward when the referrer is the same customer', async () => {
+  eq((await one(`select public.same_customer($1, $2) s`, [C4, ID.c1])).s, true)
+  eq((await one(`select public.same_customer($1, $2) s`, [ID.c3, ID.c1])).s, false)
+})
+
 section('4. Linking by number takes every line')
 await t('one code links all records of the customer under the first', async () => {
   const U9 = 'c0000000-0000-0000-0000-000000000009'
@@ -127,6 +143,10 @@ await t('one code links all records of the customer under the first', async () =
   const rows = await q(`select id, user_id, account_holder_id from public.clients where id in ($1, $2) order by id`, [A, B])
   eq(rows.map((r) => r.user_id).join(','), `${U9},${U9}`, 'both have the login')
   eq(rows[1].account_holder_id, A, 'second under the first')
+})
+await t('a line taken by number loses the login when unlinked', async () => {
+  await db.query(`select public.admin_unlink_line_as($1, $2)`, [ADMIN, 'd0000000-0000-0000-0000-000000000022'])
+  eq((await one(`select user_id u from public.clients where id = $1`, ['d0000000-0000-0000-0000-000000000022'])).u, null)
 })
 await t('a record that already has a login is never taken', async () => {
   await rejects(() => db.query(`select public.claim_client_lines($1, $2)`, ['c0000000-0000-0000-0000-000000000009', [ID.c3]]), /already linked/)
