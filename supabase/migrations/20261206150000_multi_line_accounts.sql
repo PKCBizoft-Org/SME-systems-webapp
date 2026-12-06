@@ -16,7 +16,7 @@ create index if not exists clients_account_holder_idx on public.clients (account
 
 -- ------------------------------------------------------------------ helpers
 create or replace function public.line_name(c public.clients)
-returns text language sql immutable as $$
+returns text language sql immutable set search_path to 'public' as $$
   select coalesce(nullif(btrim(c.line_label), ''), nullif(btrim(c.area), ''), c.account_id, 'Line')
 $$;
 
