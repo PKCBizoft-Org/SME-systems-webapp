@@ -1,6 +1,6 @@
 # Multi-line accounts (PLDT model) — design
 
-Date: 2026-12-06 · Status: draft, awaiting approval
+Date: 2026-12-06 · Status: approved 2026-12-06
 
 ## Why
 
@@ -113,8 +113,9 @@ Exact UI wording and layout, the hook's shape, test cases (must include: single-
 customer unchanged, 2-line customer on every customer screen, old app version against the
 new DB, claim with shared number).
 
-## Open for PKC
+## Decided by PKC (2026-12-06)
 
-- When an existing customer adds a 2nd line, does their referrer earn another ₱250? (Our
-  default: **no**, the referral reward is once per customer.)
-- Does a 2nd line pay the installation fee again? (Our default: **yes**, it's a new install.)
+- A 2nd (or later) line does **not** earn the referrer another reward: once per customer.
+  `award_referral` must skip a line whose holder (or another line of the same customer)
+  already produced a referral reward; Add line copies the referrer for display only.
+- A 2nd line **pays the installation fee** like any new install (normal install-fee bill).
