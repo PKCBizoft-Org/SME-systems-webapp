@@ -3,7 +3,7 @@
 -- * an admin cannot set a customer's own other line as their referrer
 -- * an added line does not copy the referrer (one referral per customer)
 -- * link refuses when any line of the group has another login
--- * claim by number takes the whole group, kept under its real holder
+-- * claim by number keeps claimed lines under the group's real holder (no nesting)
 
 -- 'Home line, Store line: ' for a login with several lines; '' for single-line customers.
 create or replace function public.push_lines_prefix(p_ids uuid[])
@@ -212,11 +212,8 @@ begin
     update public.clients set account_holder_id = v_root
      where account_holder_id = v_id and v_id <> v_root;
   end loop;
-  -- the rest of the group (staff linked them as one customer) comes along
-  update public.clients
-     set user_id = p_uid, login_from_link = true
-   where tenant_id = v_tenant and user_id is null
-     and (id = v_root or account_holder_id = v_root);
+  -- Records of the group with another number are not taken: only the verified number
+  -- proves ownership. Staff link those by hand.
   perform set_config('app.bypass_client_guard', 'off', true);
   return v_out || jsonb_build_object('lines', coalesce(array_length(p_targets, 1), 1));
 end;

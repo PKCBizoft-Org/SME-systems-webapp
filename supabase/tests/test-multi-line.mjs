@@ -208,7 +208,7 @@ await t('cannot link when any line of the group has another login', async () => 
     insert into public.clients (id, tenant_id, customer_name, installation_status, user_id) values ('${N}', '${ID.tenant}', 'Other', 'Installed', '${ID.u3}')`)
   await rejects(() => db.query(`select public.admin_link_line_as($1, $2, $3)`, [ADMIN, N, H]), /two different logins/)
 })
-await t('claim by number takes the whole group under its real holder', async () => {
+await t('claim by number keeps lines under the real holder but never takes a record with another number', async () => {
   const U8 = 'c0000000-0000-0000-0000-000000000008'
   const R = 'd0000000-0000-0000-0000-000000000051', X = 'd0000000-0000-0000-0000-000000000052', Y = 'd0000000-0000-0000-0000-000000000053'
   await db.exec(`insert into auth.users (id, email) values ('${U8}', 'u8@pkc.test');
@@ -217,7 +217,7 @@ await t('claim by number takes the whole group under its real holder', async () 
       ('${X}', '${ID.tenant}', 'Rosa Lim 2', '09173333333', 'Installed', '${R}'), ('${Y}', '${ID.tenant}', 'Rosa Lim 3', '09173333333', 'Installed', '${R}')`)
   await db.query(`select public.claim_client_lines($1, $2)`, [U8, [X, Y]])
   const rows = await q(`select id, user_id u, account_holder_id h from public.clients where id in ($1, $2, $3) order by id`, [R, X, Y])
-  eq(rows.map((r) => r.u).join(','), `${U8},${U8},${U8}`, 'all three have the login')
+  eq(rows.map((r) => r.u ?? '-').join(','), `-,${U8},${U8}`, 'only the verified records get the login')
   eq(rows.map((r) => r.h ?? '-').join(','), `-,${R},${R}`, 'all under the real holder')
 })
 
