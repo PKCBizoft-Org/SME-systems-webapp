@@ -18,7 +18,11 @@ await applyMigrations(db, [
   '20261025140000_payment_group_server_only.sql',
   '20261203170000_claim_existing_client.sql',
   '20261206150000_multi_line_accounts.sql',
+  '20261015110000_referral_rules.sql',
+  '20261206120000_admin_manual_referrer.sql',
+  '20261206130000_admin_referrer_no_self.sql',
   '20261206151000_multi_line_staff.sql',
+  '20261206170000_multi_line_followups.sql',
 ])
 await seed(db)
 
@@ -179,6 +183,42 @@ section('5. Pushes name the line')
 await t('a multi-line customer gets the line name, others nothing', async () => {
   eq((await one(`select public.line_push_suffix($1) s`, [C4])).s, ' (Store line)')
   eq((await one(`select public.line_push_suffix($1) s`, ['d0000000-0000-0000-0000-000000000031'])).s, '')
+})
+
+section('6. Follow-ups')
+await t('a push for several lines names each line once', async () => {
+  eq((await one(`select public.push_lines_prefix($1::uuid[]) s`, [[C4, ID.c1]])).s, 'PKC-00001 line, Store line: ')
+  eq((await one(`select public.push_lines_prefix($1::uuid[]) s`, [['d0000000-0000-0000-0000-000000000031']])).s, '')
+})
+await t('admin cannot set the customer own other line as referrer', async () => {
+  await db.exec(`delete from public.referral_rewards; delete from public.referrals; update public.clients set referred_by_client_id = null where id = '${C4}'`)
+  const code = (await one(`select referral_code from public.clients where id = $1`, [ID.c1])).referral_code
+  await rejects(() => as(ADMIN, `select public.admin_set_referrer($1, $2)`, [C4, code]), /own referrer/)
+})
+await t('an added line does not copy the referrer', async () => {
+  await db.exec(`update public.clients set referred_by_client_id = '${ID.c3}' where id = '${ID.c1}'`)
+  const r = (await one(`select public.admin_add_line_as($1, $2, 'Shop', null, null, 'G1_P750', 1) r`, [ADMIN, ID.c1])).r
+  eq((await one(`select referred_by_client_id x from public.clients where id = $1`, [r.id])).x, null)
+  await db.exec(`update public.clients set referred_by_client_id = null where id = '${ID.c1}'`)
+})
+await t('cannot link when any line of the group has another login', async () => {
+  const H = 'd0000000-0000-0000-0000-000000000041', K = 'd0000000-0000-0000-0000-000000000042', N = 'd0000000-0000-0000-0000-000000000043'
+  await db.exec(`insert into public.clients (id, tenant_id, customer_name, installation_status) values ('${H}', '${ID.tenant}', 'G Holder', 'Installed');
+    insert into public.clients (id, tenant_id, customer_name, installation_status, user_id, account_holder_id) values ('${K}', '${ID.tenant}', 'G Child', 'Installed', '${ID.u2}', '${H}');
+    insert into public.clients (id, tenant_id, customer_name, installation_status, user_id) values ('${N}', '${ID.tenant}', 'Other', 'Installed', '${ID.u3}')`)
+  await rejects(() => db.query(`select public.admin_link_line_as($1, $2, $3)`, [ADMIN, N, H]), /two different logins/)
+})
+await t('claim by number takes the whole group under its real holder', async () => {
+  const U8 = 'c0000000-0000-0000-0000-000000000008'
+  const R = 'd0000000-0000-0000-0000-000000000051', X = 'd0000000-0000-0000-0000-000000000052', Y = 'd0000000-0000-0000-0000-000000000053'
+  await db.exec(`insert into auth.users (id, email) values ('${U8}', 'u8@pkc.test');
+    insert into public.clients (id, tenant_id, customer_name, mobile_number, installation_status) values ('${R}', '${ID.tenant}', 'Rosa Lim', '09990000000', 'Installed');
+    insert into public.clients (id, tenant_id, customer_name, mobile_number, installation_status, account_holder_id) values
+      ('${X}', '${ID.tenant}', 'Rosa Lim 2', '09173333333', 'Installed', '${R}'), ('${Y}', '${ID.tenant}', 'Rosa Lim 3', '09173333333', 'Installed', '${R}')`)
+  await db.query(`select public.claim_client_lines($1, $2)`, [U8, [X, Y]])
+  const rows = await q(`select id, user_id u, account_holder_id h from public.clients where id in ($1, $2, $3) order by id`, [R, X, Y])
+  eq(rows.map((r) => r.u).join(','), `${U8},${U8},${U8}`, 'all three have the login')
+  eq(rows.map((r) => r.h ?? '-').join(','), `-,${R},${R}`, 'all under the real holder')
 })
 
 summary()

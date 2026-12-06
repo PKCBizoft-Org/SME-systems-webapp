@@ -50,6 +50,6 @@ export function section(title) {
 
 export function summary() {
   console.log(`\n${pass} passed, ${fail} failed`)
-  if (fail) console.log('failed:', failures.join(' | '))
+  if (fail) { console.log('failed:', failures.join(' | ')); process.exitCode = 1 }
   return fail
 }
