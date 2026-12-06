@@ -82,7 +82,8 @@ begin
     raise exception 'Only an admin can link lines.';
   end if;
   if h.account_holder_id is not null then
-    select * into h from public.clients where id = h.account_holder_id;
+    select * into h from public.clients where id = h.account_holder_id for update;
+    if h.id = ln.id then raise exception 'Choose another customer.'; end if;
   end if;
   if ln.user_id is not null and h.user_id is not null and ln.user_id <> h.user_id then
     raise exception 'These belong to two different logins.';
@@ -124,6 +125,13 @@ begin
   v_copied := ln.login_from_link;
 
   perform set_config('app.bypass_client_guard', 'on', true);
+  -- The line's own login came to the rest of its group only through the link: take it back.
+  if not v_copied and ln.user_id is not null then
+    update public.clients
+       set user_id = null, login_from_link = false
+     where user_id = ln.user_id and login_from_link and id <> ln.id
+       and (id = ln.account_holder_id or account_holder_id = ln.account_holder_id);
+  end if;
   update public.clients
      set account_holder_id = null,
          user_id = case when v_copied then null else user_id end,
@@ -150,7 +158,7 @@ declare
   ref public.clients%rowtype;
   v_installed boolean;
 begin
-  begin me := public.my_line(); exception when others then
+  begin me := public.my_main_line(); exception when others then
     return jsonb_build_object('has_referrer', false, 'can_enter', false);
   end;
   v_installed := lower(coalesce(me.installation_status, '')) in ('installed', 'completed', 'done')
@@ -218,7 +226,7 @@ begin
     raise exception 'You must be signed in.';
   end if;
 
-  begin me := public.my_line(); exception when others then
+  begin me := public.my_main_line(); exception when others then
     raise exception 'Your customer account could not be found.';
   end;
 
@@ -288,7 +296,7 @@ begin
   end if;
 
   begin
-    select (public.my_line()).id, (public.my_line()).tenant_id into v_client, v_tenant;
+    select (public.my_main_line()).id, (public.my_main_line()).tenant_id into v_client, v_tenant;
   exception when others then v_client := null;
   end;
   if v_client is null then

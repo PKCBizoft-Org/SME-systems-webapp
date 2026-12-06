@@ -63,6 +63,14 @@ await t('default line prefers an installed line', async () => {
   eq((await asOne(ID.u1, `select (public.my_line()).id id`)).id, C4)
   await db.exec(`update public.clients set installation_status = 'Installed' where id = '${ID.c1}'`)
 })
+await t('referrals stay on the main line when it is terminated', async () => {
+  await db.exec(`update public.clients set installation_status = 'Terminated' where id = '${ID.c1}'`)
+  eq((await asOne(ID.u1, `select (public.my_main_line()).id id`)).id, ID.c1)
+  const rows = (await as(ID.u1, `select * from public.my_lines()`)).rows
+  eq(rows[0].id, C4, 'service line first')
+  eq(rows.find((r) => r.is_holder).id, ID.c1, 'main line flagged')
+  await db.exec(`update public.clients set installation_status = 'Installed' where id = '${ID.c1}'`)
+})
 await t('set_my_location_pin with p_client updates only that line', async () => {
   await as(ID.u1, `select public.set_my_location_pin(7.25, 125.84, $1)`, [C4])
   eq((await one(`select latitude from public.clients where id = $1`, [C4])).latitude, 7.25)
@@ -131,6 +139,21 @@ await t('no reward when the referrer is the same customer', async () => {
   eq((await one(`select public.same_customer($1, $2) s`, [ID.c3, ID.c1])).s, false)
 })
 
+await t('unlinking a wrongly linked customer takes their login off the other group', async () => {
+  const H = 'd0000000-0000-0000-0000-000000000031'
+  const L = 'd0000000-0000-0000-0000-000000000032'
+  await db.exec(`insert into public.clients (id, tenant_id, customer_name, installation_status) values ('${H}', '${ID.tenant}', 'Holder No Login', 'Installed');
+    insert into public.clients (id, tenant_id, customer_name, installation_status, user_id) values ('${L}', '${ID.tenant}', 'Own Login', 'Installed', '${ID.u3}')`)
+  await db.query(`select public.admin_link_line_as($1, $2, $3)`, [ADMIN, L, H])
+  eq((await one(`select user_id u from public.clients where id = $1`, [H])).u, ID.u3, 'holder got the login')
+  await db.query(`select public.admin_unlink_line_as($1, $2)`, [ADMIN, L])
+  eq((await one(`select user_id u from public.clients where id = $1`, [H])).u, null, 'holder login removed')
+  eq((await one(`select user_id u from public.clients where id = $1`, [L])).u, ID.u3, 'own login kept')
+})
+await t('a line cannot be linked under its own child', async () => {
+  await rejects(() => db.query(`select public.admin_link_line_as($1, $2, $3)`, [ADMIN, ID.c1, C4]), /another customer/)
+})
+
 section('4. Linking by number takes every line')
 await t('one code links all records of the customer under the first', async () => {
   const U9 = 'c0000000-0000-0000-0000-000000000009'
@@ -155,7 +178,7 @@ await t('a record that already has a login is never taken', async () => {
 section('5. Pushes name the line')
 await t('a multi-line customer gets the line name, others nothing', async () => {
   eq((await one(`select public.line_push_suffix($1) s`, [C4])).s, ' (Store line)')
-  eq((await one(`select public.line_push_suffix($1) s`, [ID.c3])).s, '')
+  eq((await one(`select public.line_push_suffix($1) s`, ['d0000000-0000-0000-0000-000000000031'])).s, '')
 })
 
 summary()

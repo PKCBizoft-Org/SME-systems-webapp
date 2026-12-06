@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
 
     let query = admin
       .from('clients')
-      .select('id, mobile_number, customer_name, account_holder_id')
+      .select('id, tenant_id, mobile_number, customer_name, account_holder_id')
       .is('user_id', null)
       .limit(5000)
     if (mine?.tenant_id) query = query.eq('tenant_id', mine.tenant_id)

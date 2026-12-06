@@ -54,16 +54,38 @@ begin
 end;
 $$;
 
+-- The caller as a person (referrals, referral code, withdrawals): the holder line, the
+-- customer's first record. Stable even when that line is terminated.
+create or replace function public.my_main_line()
+returns public.clients
+language plpgsql stable security definer set search_path to 'public' as $$
+declare c public.clients%rowtype;
+begin
+  if auth.uid() is null then
+    raise exception 'You must be signed in.';
+  end if;
+  select * into c from public.clients
+  where user_id = auth.uid()
+  order by (account_holder_id is null) desc, install_date nulls last, account_id
+  limit 1;
+  if not found then
+    raise exception 'No account found.';
+  end if;
+  return c;
+end;
+$$;
+
 create or replace function public.my_lines()
 returns table (id uuid, account_id text, label text, plan_name text, installation_status text,
                is_holder boolean, open_balance numeric)
 language plpgsql stable security definer set search_path to 'public' as $$
-declare v_holder uuid;
+declare v_holder uuid; v_default uuid;
 begin
   if auth.uid() is null then
     return;
   end if;
-  select (public.my_line()).id into v_holder;
+  select (public.my_main_line()).id into v_holder;
+  select (public.my_line()).id into v_default;
   return query
   select c.id, c.account_id, public.line_name(c), c.plan_name, c.installation_status,
          c.id = v_holder,
@@ -71,7 +93,7 @@ begin
                    where b.client_id = c.id and not b.closed and b.balance > 0), 0)
   from public.clients c
   where c.user_id = auth.uid()
-  order by c.id = v_holder desc, c.install_date nulls last, c.account_id;
+  order by c.id = v_default desc, c.install_date nulls last, c.account_id;
 exception when others then
   if sqlerrm = 'No account found.' then return; end if;
   raise;
@@ -101,8 +123,8 @@ returns boolean language sql stable security definer set search_path to 'public'
       or exists (select 1 from public.staff_referral_rewards s where s.client_id in (select id from sib))
 $$;
 
-revoke execute on function public.my_line(uuid), public.my_lines(), public.is_my_line(uuid) from public, anon;
-grant execute on function public.my_line(uuid), public.my_lines(), public.is_my_line(uuid) to authenticated, service_role;
+revoke execute on function public.my_line(uuid), public.my_main_line(), public.my_lines(), public.is_my_line(uuid) from public, anon;
+grant execute on function public.my_line(uuid), public.my_main_line(), public.my_lines(), public.is_my_line(uuid) to authenticated, service_role;
 revoke execute on function public.line_push_suffix(uuid), public.customer_already_rewarded(uuid), public.line_name(public.clients) from public, anon, authenticated;
 grant execute on function public.line_push_suffix(uuid), public.customer_already_rewarded(uuid) to service_role;
 
@@ -232,13 +254,13 @@ grant execute on function public.active_outages_for_me(uuid), public.get_install
 
 -- --------------------------------------------- referral functions: holder line
 -- They looked up "the client of auth.uid()" with limit 1; with several lines that is
--- arbitrary, so they now use the holder line.
+-- arbitrary, so they now use the main (holder) line.
 create or replace function public.my_referral_notices()
 returns table (id bigint, message text, sent_at timestamp with time zone)
 language plpgsql stable security definer set search_path to 'public' as $$
 declare v_client uuid;
 begin
-  begin v_client := (public.my_line()).id; exception when others then return; end;
+  begin v_client := (public.my_main_line()).id; exception when others then return; end;
   return query
   select a.id, a.new_value, a.changed_at from public.audit_log a
   where a.field_name = 'referral_used' and a.client_id = v_client
@@ -251,7 +273,7 @@ returns table (client_id uuid, display_name text, stage text, joined_at timestam
 language plpgsql stable security definer set search_path to 'public' as $$
 declare v_client uuid;
 begin
-  begin v_client := (public.my_line()).id; exception when others then return; end;
+  begin v_client := (public.my_main_line()).id; exception when others then return; end;
   return query
   select
     c.id,
@@ -274,7 +296,6 @@ begin
 end;
 $$;
 
--- Note for the remaining referral functions (my_referrer, set_my_referrer,
--- get_my_referral_stats, request_referral_withdrawal, cancel_my_referral_withdrawal):
--- they are re-created in 20261206151000 with the holder-line lookup, kept there so this
--- file stays reviewable.
+-- my_referrer, set_my_referrer and request_referral_withdrawal are re-created in
+-- 20261206151000 with the main-line lookup. get_my_referral_stats and
+-- cancel_my_referral_withdrawal already work over all of the login's records.
