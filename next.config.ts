@@ -11,10 +11,10 @@ const nextConfig: NextConfig = {
   // first; every other /app address opens the app, which picks the screen itself.
   async rewrites() {
     return {
-      beforeFiles: [],
+      // "/app" itself is also a folder name, which Vercel answers with a 404 unless it is sent on first.
+      beforeFiles: [{ source: "/app", destination: "/app/index.html" }],
       afterFiles: [],
       fallback: [
-        { source: "/app", destination: "/app/index.html" },
         { source: "/app/:path*", destination: "/app/index.html" },
       ],
     };
