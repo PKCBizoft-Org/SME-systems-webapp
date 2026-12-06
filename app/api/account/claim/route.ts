@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getCaller, hashCode, newCode } from '@/lib/serverSecurity'
 import { normalizePhilippineMobile, sendSms, smsConfigured } from '@/lib/sms'
+import { pickClaimTargets } from '@/lib/claimMatch'
 
 // An existing client (added by staff, no app login yet) links their real account to the
 // app login they just made. Step "start": find the record with that mobile number in the
 // same business and text a code to it. Step "verify": check the code, then move the login
-// onto the real record (claim_client_account). The SMS proves they own the number.
+// onto the real record (claim_client_lines). The SMS proves they own the number.
+// A customer with several lines (records) on that number gets all of them at once.
 const CODE_TTL_MIN = 10
 const MAX_ATTEMPTS = 5
 const MAX_SENDS_PER_HOUR = 3
@@ -19,12 +21,12 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}))
   const step = body.step === 'verify' ? 'verify' : 'start'
 
-  const { data: mine } = await admin
+  const { data: myLines } = await admin
     .from('clients')
     .select('id, tenant_id, installation_status')
     .eq('user_id', user.id)
-    .maybeSingle()
-  if (mine && String(mine.installation_status || 'pending').toLowerCase() !== 'pending') {
+  const mine = myLines?.[0] ?? null
+  if ((myLines || []).some((l) => String(l.installation_status || 'pending').toLowerCase() !== 'pending')) {
     return NextResponse.json({ error: 'Your app account is already linked to a connection.' }, { status: 409 })
   }
 
@@ -49,15 +51,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Please wait a minute before asking for another code.' }, { status: 429 })
     }
 
-    let query = admin.from('clients').select('id, mobile_number').is('user_id', null).limit(2000)
+    let query = admin
+      .from('clients')
+      .select('id, tenant_id, mobile_number, customer_name, account_holder_id')
+      .is('user_id', null)
+      .limit(5000)
     if (mine?.tenant_id) query = query.eq('tenant_id', mine.tenant_id)
     const { data: candidates } = await query
-    const matches = (candidates || []).filter((c) => digits(c.mobile_number) === mobile)
-    if (matches.length !== 1) {
+    const pick = pickClaimTargets((candidates || []).filter((c) => digits(c.mobile_number) === mobile))
+    if (!('ids' in pick)) {
       return NextResponse.json({
         ok: false,
         found: false,
-        error: matches.length > 1
+        error: 'ask' in pick
           ? 'More than one account uses that number. Please ask our staff to link yours.'
           : 'We could not find an account with that number. Check the number, or ask our staff to link your account.',
       })
@@ -67,7 +73,8 @@ export async function POST(request: NextRequest) {
     const now = new Date().toISOString()
     const { error } = await admin.from('client_claim_codes').upsert({
       user_id: user.id,
-      client_id: matches[0].id,
+      client_id: pick.ids[0],
+      extra_client_ids: pick.ids.slice(1),
       code_hash: hashCode(user.id, code),
       expires_at: new Date(Date.now() + CODE_TTL_MIN * 60 * 1000).toISOString(),
       attempts: 0,
@@ -81,7 +88,7 @@ export async function POST(request: NextRequest) {
     } catch {
       return NextResponse.json({ error: 'The text message could not be sent. Please try again.' }, { status: 502 })
     }
-    return NextResponse.json({ ok: true, found: true, last4: mobile.slice(-4) })
+    return NextResponse.json({ ok: true, found: true, last4: mobile.slice(-4), lines: pick.ids.length })
   }
 
   // verify
@@ -89,7 +96,7 @@ export async function POST(request: NextRequest) {
   if (code.length !== 6) return NextResponse.json({ error: 'Enter the 6-digit code.' }, { status: 400 })
   const { data: pending } = await admin
     .from('client_claim_codes')
-    .select('client_id, code_hash, expires_at')
+    .select('client_id, extra_client_ids, code_hash, expires_at')
     .eq('user_id', user.id)
     .maybeSingle()
   if (!pending || new Date(pending.expires_at).getTime() < Date.now()) {
@@ -103,7 +110,10 @@ export async function POST(request: NextRequest) {
   if (hashCode(user.id, code) !== pending.code_hash) {
     return NextResponse.json({ error: 'That code is not right. Please check the text and try again.' }, { status: 400 })
   }
-  const { data: linked, error } = await admin.rpc('claim_client_account', { p_uid: user.id, p_target: pending.client_id })
+  const { data: linked, error } = await admin.rpc('claim_client_lines', {
+    p_uid: user.id,
+    p_targets: [pending.client_id, ...((pending.extra_client_ids as string[] | null) || [])],
+  })
   if (error) return NextResponse.json({ error: error.message || 'Could not link your account.' }, { status: 400 })
   return NextResponse.json({ ok: true, client: linked })
 }

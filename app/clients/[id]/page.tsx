@@ -16,6 +16,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabaseClient";
 import AdminReferrerBox from "@/app/components/AdminReferrerBox";
+import LinesBox from "./LinesBox";
 import { ClientMaterials } from "../../components/ClientMaterials";
 import { formatDate, formatPeso } from "@/lib/format";
 import { planLabel, usePlanCatalog } from "@/lib/plans";
@@ -1260,6 +1261,8 @@ export default function ClientDetailPage() {
             <small>{repairs.length ? "Service visits recorded" : "No repairs recorded"}</small>
           </div>
         </section>
+
+        <LinesBox clientId={client.id} />
 
         <nav className="recordTabs" role="tablist" aria-label="Customer record sections">
           {(

@@ -25,7 +25,12 @@ type Client = {
   pppoe_name: string | null
   map_location: string | null
   technicians: string | null
+  user_id?: string | null
+  account_holder_id?: string | null
 }
+
+// Lines of one customer share the login, or point to the same holder record.
+const lineGroup = (c: Client) => c.user_id || c.account_holder_id || c.id
 
 type Filters = {
   name: string
@@ -137,6 +142,11 @@ export default function ClientsPage() {
   const router = useRouter()
 
   const [clients, setClients] = useState<Client[]>([])
+  const lineCounts = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const c of clients) m.set(lineGroup(c), (m.get(lineGroup(c)) || 0) + 1)
+    return m
+  }, [clients])
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS)
 
   const [loading, setLoading] = useState(true)
@@ -1057,6 +1067,9 @@ export default function ClientsPage() {
                           <div className="customerName">
                             {client.customer_name ||
                               'Unnamed client'}
+                            {(lineCounts.get(lineGroup(client)) || 1) > 1 && (
+                              <span className="linesTag">{lineCounts.get(lineGroup(client))} lines</span>
+                            )}
                           </div>
 
                           <div className="customerMeta">
@@ -1841,6 +1854,18 @@ const styles = `
     font-size: 13px;
     font-weight: 750;
     color: #f0f7fc;
+  }
+  .linesTag {
+    margin-left: 8px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid rgba(79, 218, 237, 0.3);
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #7fdce8;
+    vertical-align: middle;
   }
 
   .customerMeta {
