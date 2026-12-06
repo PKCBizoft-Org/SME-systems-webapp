@@ -28,7 +28,9 @@ export async function verifyAdminPassword(caller: Caller, tenantId: string, pass
   }
   if (!checkSecondary(password, security.secondary_hash)) {
     // Counted in one database statement, so parallel wrong tries cannot slip past the lock.
-    const { data: fail } = await caller.admin.rpc('staff_password_failed', { p_user: caller.user.id })
+    const { data: fail, error: failError } = await caller.admin.rpc('staff_password_failed', { p_user: caller.user.id })
+    // If the wrong try could not be counted, refuse more tries instead of allowing unlimited guesses.
+    if (failError) return { ok: false, error: 'Could not check the password right now. Try again in a minute.', status: 503 }
     const lock = Boolean((fail as { locked?: boolean } | null)?.locked)
     return {
       ok: false,
