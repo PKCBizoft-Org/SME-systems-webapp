@@ -6,7 +6,7 @@ Date: 2026-12-06 · Status: approved 2026-12-06
 
 PKC has customers with more than one connection (a house and a store, two houses).
 Today 1 login = 1 client record, so a second connection becomes a second, unrelated
-account with the same mobile number (AppSheet import: Garbo, Faunillan). PKC wants it
+account with the same mobile number (seen in the AppSheet import). PKC wants it
 like PLDT: **one customer account, several lines**, each line with its own installation
 address, plan and bills.
 
