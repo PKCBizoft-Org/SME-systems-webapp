@@ -23,6 +23,7 @@ await applyMigrations(db, [
   '20261206130000_admin_referrer_no_self.sql',
   '20261206151000_multi_line_staff.sql',
   '20261206170000_multi_line_followups.sql',
+  '20261206200000_claim_keeps_signup_address.sql',
 ])
 await seed(db)
 
@@ -219,6 +220,24 @@ await t('claim by number keeps lines under the real holder but never takes a rec
   const rows = await q(`select id, user_id u, account_holder_id h from public.clients where id in ($1, $2, $3) order by id`, [R, X, Y])
   eq(rows.map((r) => r.u ?? '-').join(','), `-,${U8},${U8}`, 'only the verified records get the login')
   eq(rows.map((r) => r.h ?? '-').join(','), `-,${R},${R}`, 'all under the real holder')
+})
+
+section('7. Linking keeps what the customer typed at sign-up')
+await t('the sign-up address fills the empty address of the imported record', async () => {
+  const U7 = 'c0000000-0000-0000-0000-000000000007'
+  const APP = 'd0000000-0000-0000-0000-000000000091', REAL = 'd0000000-0000-0000-0000-000000000092'
+  await db.exec(`insert into auth.users (id, email) values ('${U7}', 'u7@pkc.test');
+    insert into public.clients (id, tenant_id, customer_name, installation_status, user_id, area, address, gender) values
+      ('${APP}', '${ID.tenant}', 'Ana Reyes', 'Pending', '${U7}', 'Purok 3, Brgy Sample, Tagum City', 'Near the chapel', 'Female');
+    insert into public.clients (id, tenant_id, customer_name, installation_status, area, address) values
+      ('${REAL}', '${ID.tenant}', 'Ana Reyes', 'Installed', null, 'Typed by staff')`)
+  await db.query(`select public.claim_client_account($1, $2)`, [U7, REAL])
+  const c = await one(`select user_id, area, address, gender from public.clients where id = $1`, [REAL])
+  eq(c.user_id, U7, 'login moved')
+  eq(c.area, 'Purok 3, Brgy Sample, Tagum City', 'empty area filled from sign-up')
+  eq(c.address, 'Typed by staff', 'staff address kept')
+  eq(c.gender, 'Female', 'gender filled')
+  eq((await one(`select count(*)::int n from public.clients where id = $1`, [APP])).n, 0, 'sign-up record removed')
 })
 
 summary()
