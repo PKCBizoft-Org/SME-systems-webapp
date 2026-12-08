@@ -130,7 +130,7 @@ export default function LinesBox({ clientId }: { clientId: string }) {
             e.preventDefault();
             void post(
               { action: "add", clientId, label: form.label, area: form.area, address: form.address, plan: form.plan, billingDay: form.billingDay },
-              (r) => `New line ${r.result?.account_id ?? ""} added. Open it to create the installation job.`,
+              (r) => `New line ${r.result?.account_id ?? ""} added with an installation job and installation fee bill ready for dispatch.`,
             );
           }}
         >

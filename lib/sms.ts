@@ -78,8 +78,11 @@ export async function sendBulkSms(mobiles: string[], message: string) {
 export type BillingSmsKind =
   | 'bill_new'
   | 'due_soon'
+  | 'due_today'
   | 'grace_last'
   | 'disconnect'
+  | 'terminated'
+  | 'reconnected'
   | 'submitted'
   | 'paid'
   | 'rejected'
@@ -119,14 +122,20 @@ export function billingSmsText(
       return `${biz}: ${hi}${bill} for ${php(d.amount)} is out, due ${shortDate(d.due)}. Pay in the app under Plan & Bills.`
     case 'due_soon':
       return `${biz}: ${hi}reminder: ${bill} for ${php(d.amount)} is due on ${shortDate(d.due)}. Pay in the app under Plan & Bills.`
+    case 'due_today':
+      return `${biz}: ${hi}your ${bill} for ${php(d.amount)} is due today (${shortDate(d.due)}). Pay in the app under Plan & Bills.`
     case 'submitted':
       return `${biz}: ${hi}your payment of ${php(d.amount)}${d.billRef ? ` for ${bill}` : ''} is under review. We will text you once Accounting approves it.`
     case 'rejected':
       return `${biz}: ${hi}your payment of ${php(d.amount)} was not approved${d.reason ? ` (${d.reason})` : ''}. Please check it in the app and send it again.`
     case 'grace_last':
-      return `${biz}: ${hi}${php(d.amount)} for ${bill} is still unpaid. Today is the last day to pay to avoid disconnection tomorrow.`
+      return `${biz}: ${hi}${php(d.amount)} for ${bill} is still unpaid. Today is the last day to pay to avoid suspension tomorrow.`
     case 'disconnect':
-      return `${biz}: ${hi}your service is due for disconnection. ${php(d.amount)} for ${bill} is unpaid. Pay in the app under Plan & Bills to restore it.`
+      return `${biz}: ${hi}your service is suspended due to unpaid ${bill} (${php(d.amount)}). Pay in the app under Plan & Bills to reconnect.`
+    case 'terminated':
+      return `${biz}: ${hi}your account was terminated due to unpaid ${bill} (${php(d.amount)}). Please contact ${biz} to restore your service.`
+    case 'reconnected':
+      return `${biz}: ${hi}your internet service has been reconnected. Thank you for settling your account!`
     case 'paid': {
       const base = `${biz}: ${hi}payment approved! We have received your ${php(d.amount)}${d.receipt ? `, receipt ${d.receipt}` : ''}. Thank you!`
       const withLink = d.link ? `${base} Receipt: ${d.link.replace(/^https?:\/\//, '')}` : base

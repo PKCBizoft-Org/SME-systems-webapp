@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { createClient } from "../../../lib/supabaseClient";
 import { formatDate, formatPeso } from "@/lib/format";
 import { INSTALL_FEE, planLabel, usePlanCatalog } from "@/lib/plans";
-import { BILL_TYPES_BY_HAND, RECONNECTION_FEE, billingDayFor, billingDayText, nextBillDate, SCHEDULE_TEXT } from "@/lib/billingSchedule";
+import { BILL_TYPES_BY_HAND, RECONNECTION_FEE, billingDayFor, billingDayText, nextBillDate, scheduleSummary, type BillingScheduleKind } from "@/lib/billingSchedule";
 import { StaffHeader } from "../../components/StaffHeader";
 import { StaffMotion } from "../../components/StaffMotion";
 import { PkcLoader } from "../../components/PkcLoader";
@@ -32,6 +32,7 @@ type Client = {
   user_id: string | null;
   referral_code: string | null;
   billing_cycle: string | null;
+  billing_schedule?: BillingScheduleKind | null;
   billing_day: number | null;
   due_day: number | null;
   disconnect_day: number | null;
@@ -99,7 +100,7 @@ const CLIENT_COLUMNS = `
   id, tenant_id, customer_name, install_date, plan_name, area,
   installation_status, account_status, account_id, mobile_number,
   pppoe_name, map_location, technicians, latitude, longitude,
-  user_id, referral_code, billing_cycle, billing_day, due_day,
+  user_id, referral_code, billing_cycle, billing_schedule, billing_day, due_day,
   disconnect_day, terminate_day, email, birth_date, gender, address
 `;
 
@@ -177,9 +178,9 @@ function nextBillText(client: Client, bills: BillingRecord[]) {
     .filter((value): value is string => !!value)
     .sort()
     .at(-1);
-  const next = nextBillDate(client.billing_day, client.install_date.slice(0, 10), latest ?? null, phToday());
+  const next = nextBillDate(client.billing_day, client.install_date.slice(0, 10), latest ?? null, phToday(), client.billing_schedule);
   if (!next) return "—";
-  return latest ? formatDate(next) : `${formatDate(next)} (first bill, for the month of installation)`;
+  return latest ? formatDate(next) : `${formatDate(next)} (first bill, prorated from install date)`;
 }
 
 function jobLabel(type: string | null) {
@@ -660,6 +661,28 @@ export default function AccountingCustomerPage() {
     }
   }
 
+  async function changeBillingSchedule(schedule: BillingScheduleKind, dueDay?: number) {
+    if (!client || dayBusy) return;
+    setDayBusy(true);
+    setFlash(null);
+    try {
+      const nextDueDay = schedule === "end_of_month" ? null : (dueDay ?? client.due_day ?? client.billing_day ?? 15);
+      const { error } = await supabase.rpc("set_billing_schedule", {
+        p_client: client.id,
+        p_schedule: schedule,
+        p_billing_day: client.billing_day ?? billingDayFor(client.install_date),
+        p_due_day: nextDueDay,
+      });
+      if (error) throw new Error(error.message);
+      setClient({ ...client, billing_schedule: schedule, due_day: nextDueDay });
+      setFlash(schedule === "mid_month" ? "Switched to mid-month billing cycle." : "Switched to end-of-month billing cycle.");
+    } catch (error) {
+      setFlash(error instanceof Error ? error.message : "The billing schedule could not be changed.");
+    } finally {
+      setDayBusy(false);
+    }
+  }
+
   async function toggleProof(submission: ProofSubmission) {
     if (proofOpen === submission.id) {
       setProofOpen(null);
@@ -1019,29 +1042,64 @@ export default function AccountingCustomerPage() {
                 </header>
                 <div className="details-grid">
                   {client.plan_name?.trim() && client.install_date ? (
-                    <>
-                      <Detail label="Cycle" value={client.billing_cycle || "Monthly"} />
-                      <div className="detail">
-                        <span>Billed on</span>
-                        <select
-                          aria-label="Billing day"
-                          value={client.billing_day ?? billingDayFor(client.install_date)}
-                          onChange={(e) => void changeBillingDay(Number(e.target.value))}
-                          disabled={dayBusy}
-                        >
-                          {Array.from({ length: 28 }, (_, i) => i + 1).map((day) => (
-                            <option key={day} value={day}>
-                              {billingDayText(day)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <Detail label="Due" value={SCHEDULE_TEXT.due} />
-                      <Detail label="Grace period" value={SCHEDULE_TEXT.grace} />
-                      <Detail label="Disconnect" value={SCHEDULE_TEXT.disconnect} />
-                      <Detail label="Terminate" value={SCHEDULE_TEXT.terminate} />
-                      <Detail label="Next bill" value={nextBillText(client, billing)} wide />
-                    </>
+                    (() => {
+                      const sched = scheduleSummary(client.billing_schedule, client.billing_day, client.due_day, client.install_date);
+                      return (
+                        <>
+                          <Detail label="Cycle" value={client.billing_cycle || "Monthly"} />
+                          <div className="detail">
+                            <span>Schedule</span>
+                            <select
+                              aria-label="Billing schedule"
+                              value={client.billing_schedule || "end_of_month"}
+                              onChange={(e) => void changeBillingSchedule(e.target.value as BillingScheduleKind)}
+                              disabled={dayBusy}
+                            >
+                              <option value="end_of_month">End of month</option>
+                              <option value="mid_month">Mid-month</option>
+                            </select>
+                          </div>
+                          <div className="detail">
+                            <span>Billed on</span>
+                            <select
+                              aria-label="Billing day"
+                              value={client.billing_day ?? billingDayFor(client.install_date)}
+                              onChange={(e) => void changeBillingDay(Number(e.target.value))}
+                              disabled={dayBusy}
+                            >
+                              {Array.from({ length: 28 }, (_, i) => i + 1).map((day) => (
+                                <option key={day} value={day}>
+                                  {billingDayText(day)}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          {client.billing_schedule === "mid_month" ? (
+                            <div className="detail">
+                              <span>Due day</span>
+                              <select
+                                aria-label="Due day"
+                                value={client.due_day ?? client.billing_day ?? 15}
+                                onChange={(e) => void changeBillingSchedule("mid_month", Number(e.target.value))}
+                                disabled={dayBusy}
+                              >
+                                {Array.from({ length: 28 }, (_, i) => i + 1).map((day) => (
+                                  <option key={day} value={day}>
+                                    {billingDayText(day)}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          ) : (
+                            <Detail label="Due" value={sched.due} />
+                          )}
+                          <Detail label="Grace period" value={sched.grace} />
+                          <Detail label="Suspension" value={sched.disconnect} />
+                          <Detail label="Terminate" value={sched.terminate} />
+                          <Detail label="Next bill" value={nextBillText(client, billing)} wide />
+                        </>
+                      );
+                    })()
                   ) : (
                     <Detail
                       label="Not started"
