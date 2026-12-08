@@ -126,8 +126,52 @@ function withPhilippines(query: string): string {
 /**
  * Perform one Nominatim search.
  */
+type Box = { minLat: number; maxLat: number; minLon: number; maxLon: number };
+
+// About 50 km around the middle of the business's own customers.
+const COVERAGE_PAD_DEG = 0.45;
+
+/**
+ * Where this business works: the median of its customers' saved pins, padded.
+ * Read with the caller's own session, so it only sees its own business (RLS).
+ * Null when the business has no pinned customers yet (search the whole country).
+ */
+async function coverageBox(
+  supabaseUrl: string,
+  anonKey: string,
+  token: string,
+): Promise<Box | null> {
+  const db = createClient(supabaseUrl, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const { data } = await db
+    .from("clients")
+    .select("latitude, longitude")
+    .not("latitude", "is", null)
+    .not("longitude", "is", null)
+    .limit(1000);
+  const pins = (data ?? [])
+    .map((r) => ({ lat: Number(r.latitude), lon: Number(r.longitude) }))
+    .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon) && p.lat !== 0 && p.lon !== 0);
+  if (pins.length < 3) return null;
+  const median = (xs: number[]) => {
+    const v = [...xs].sort((a, b) => a - b);
+    return v[Math.floor(v.length / 2)];
+  };
+  const lat = median(pins.map((p) => p.lat));
+  const lon = median(pins.map((p) => p.lon));
+  return {
+    minLat: lat - COVERAGE_PAD_DEG,
+    maxLat: lat + COVERAGE_PAD_DEG,
+    minLon: lon - COVERAGE_PAD_DEG,
+    maxLon: lon + COVERAGE_PAD_DEG,
+  };
+}
+
 async function searchNominatim(
   query: string,
+  box: Box | null,
 ): Promise<GeocodeResult | null> {
   const params = new URLSearchParams({
     q: withPhilippines(query),
@@ -137,6 +181,11 @@ async function searchNominatim(
     countrycodes: "ph",
     "accept-language": "en",
   });
+  if (box) {
+    // Only places inside the business's coverage: a bare "Purok 12" must not land in Baguio.
+    params.set("viewbox", `${box.minLon},${box.maxLat},${box.maxLon},${box.minLat}`);
+    params.set("bounded", "1");
+  }
 
   const response = await fetch(
     `https://nominatim.openstreetmap.org/search?${params.toString()}`,
@@ -257,7 +306,7 @@ export async function GET(
     );
   }
 
-  const query =
+  let query =
     request.nextUrl.searchParams
       .get("q")
       ?.trim();
@@ -275,11 +324,35 @@ export async function GET(
   /*
    * Normalize the query for caching.
    */
+  /*
+   * A purok is too small for the map, and nearly every barangay has a "Purok 12":
+   * search the barangay / town after it, or ask for them.
+   */
+  const PUROK = /^\s*(purok\b[^,]*|prk\.?\s*\d[^,]*|p-?\s*\d+[^,]*)$/i;
+  const firstPart = query.split(",")[0] ?? "";
+  if (PUROK.test(firstPart)) {
+    const rest = query.split(",").slice(1).join(",").trim();
+    if (!rest) {
+      return NextResponse.json(
+        {
+          error:
+            `"${query}" is only a purok. Type the barangay and town in Service Area, e.g. "Tagnanan, Mabini", ` +
+            `and keep the purok in the customer's address.`,
+        },
+        { status: 400 },
+      );
+    }
+    query = rest;
+  }
+
+  const box = await coverageBox(supabaseUrl, supabaseAnonKey, authorization.slice(7).trim()).catch(() => null);
+
   const normalizedQuery =
     query
       .toLowerCase()
       .replace(/\s+/g, " ")
-      .trim();
+      .trim() +
+    (box ? `@${box.minLat.toFixed(1)},${box.minLon.toFixed(1)}` : "");
 
   const cached =
     cache.get(normalizedQuery);
@@ -388,6 +461,7 @@ export async function GET(
               const result =
                 await searchNominatim(
                   searchQuery,
+                  box,
                 );
 
               if (result) {
@@ -414,8 +488,11 @@ export async function GET(
       return NextResponse.json(
         {
           error:
-            `No matching location was found for "${query}". ` +
-            `Try adding a barangay, municipality, city, or province.`,
+            box
+              ? `"${query}" was not found in your coverage area. Type the barangay and town, e.g. "Tagnanan, Mabini". ` +
+                `A purok alone is too small for the map; put it in the customer's address instead.`
+              : `No matching location was found for "${query}". ` +
+                `Try adding a barangay, municipality, city, or province.`,
         },
         { status: 404 },
       );

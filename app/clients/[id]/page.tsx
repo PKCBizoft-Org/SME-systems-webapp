@@ -1540,10 +1540,11 @@ export default function ClientDetailPage() {
                 <input
                   value={client.area || ""}
                   onChange={(e) => saveClientField("area", e.target.value)}
-                  placeholder="Customer service area"
+                  placeholder="Barangay, town (e.g. Tagnanan, Mabini)"
                 />
                 <small className="fieldHint">
-                  Pulled from the customer record. Use “Refresh Area” to search it.
+                  Barangay and town only: the map cannot find a purok. Keep the purok in the
+                  customer&apos;s address, and click the map for the exact pin.
                 </small>
               </label>
 
