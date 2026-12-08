@@ -80,8 +80,6 @@ declare
   v_new public.clients%rowtype;
   v_plan_id uuid;
   v_job_id uuid;
-  v_install_fee numeric := 0;
-  v_bill_id text;
   v_today date := public.today_ph();
   v_email text;
 begin
@@ -130,38 +128,21 @@ begin
   )
   returning id into v_job_id;
 
-  v_install_fee := coalesce(public.install_fee(src.tenant_id), 0);
-  if v_install_fee > 0 then
-    perform pg_advisory_xact_lock(hashtextextended('billing-number:' || src.tenant_id::text, 0));
-    v_bill_id := 'SAM-' || lpad((
-      coalesce((
-        select max(substring(b.bill_id from 5)::bigint)
-        from public.billing b
-        where b.tenant_id = src.tenant_id and b.bill_id ~ '^SAM-[0-9]+$'
-      ), 0) + 1
-    )::text, 5, '0');
-
-    insert into public.billing (
-      tenant_id, client_id, bill_id, status, bill_type, bill_date, due_date,
-      grace_until, disconnect_date, terminate_date,
-      amount_due, original_amount, final_amount, billing_cycle
-    ) values (
-      src.tenant_id, v_new.id, v_bill_id, 'Unpaid', 'Installation Fee', v_today, v_today + 7,
-      v_today + 11, v_today + 12, v_today + 22,
-      v_install_fee, v_install_fee, v_install_fee, 'One-time'
-    );
-  end if;
+  -- No Installation Fee bill here: the customer pays the install fee through the app
+  -- (plan application), and verify_payment_submission_as links that payment to this job.
+  -- A bill here as well would charge the fee twice.
 
   select email into v_email from auth.users where id = p_actor;
   insert into public.audit_log (tenant_id, client_id, changed_by_email, field_name, old_value, new_value)
   values (src.tenant_id, v_new.id, coalesce(v_email, 'Unknown'), 'line_added', src.account_id,
           'New line ' || v_new.account_id || ' for ' || coalesce(src.customer_name, src.account_id));
-  return jsonb_build_object('id', v_new.id, 'account_id', v_new.account_id, 'job_id', v_job_id, 'bill_id', v_bill_id);
+  return jsonb_build_object('id', v_new.id, 'account_id', v_new.account_id, 'job_id', v_job_id);
 end;
 $$;
 
 -- ------------------------------------------------------------------
--- 3. run_billing_automation: mid-month vs end-of-month + prorated 1st bill
+-- 3. run_billing_automation: mid-month vs end-of-month; a bill covers only days not billed yet
+--    (prorated first bill, no double billing when the schedule is switched, waived bills stay waived)
 -- ------------------------------------------------------------------
 create or replace function public.run_billing_automation(p_flag_after_days integer default 7)
 returns jsonb
@@ -265,36 +246,35 @@ begin
       d.client_id,
       d.bill_date,
       d.due_date,
-      greatest(d.cycle_start, d.install_date) as period_start,
+      s.period_start,
       d.cycle_end as period_end,
+      -- Full price for a whole cycle; otherwise only the days not yet billed (first bill after
+      -- installation, or the first cycle after switching between end-of-month and mid-month).
       case
-        when d.install_date > d.cycle_start
-         and d.install_date <= d.cycle_end
-         and not exists (
-           select 1 from public.billing b
-           where b.client_id = d.client_id
-             and coalesce(b.bill_type, 'Monthly') = 'Monthly'
-             and lower(coalesce(b.status, '')) not in ('cancelled', 'canceled', 'void', 'waived')
-         )
-        then round(
+        when s.period_start = d.cycle_start then d.price
+        else round(
           d.price
-          * (d.cycle_end - d.install_date + 1)::numeric
+          * (d.cycle_end - s.period_start + 1)::numeric
           / greatest((d.cycle_end - d.cycle_start + 1)::numeric, 1),
           2
         )
-        else d.price
       end as amount,
       row_number() over (partition by d.tenant_id order by d.client_id) as rn
     from due_cycles d
+    cross join lateral (
+      -- Every Monthly bill counts as billed, whatever its status: a Waived bill must not be re-billed.
+      select greatest(
+        d.cycle_start,
+        d.install_date,
+        (select max(b.billing_period_end) + 1
+         from public.billing b
+         where b.client_id = d.client_id
+           and coalesce(b.bill_type, 'Monthly') = 'Monthly'
+           and b.billing_period_end is not null)
+      ) as period_start
+    ) s
     where v_today >= d.bill_date
-      and d.cycle_end >= d.install_date
-      and not exists (
-        select 1 from public.billing b
-        where b.client_id = d.client_id
-          and coalesce(b.bill_type, 'Monthly') = 'Monthly'
-          and lower(coalesce(b.status, '')) not in ('cancelled', 'canceled', 'void', 'waived')
-          and b.billing_period_end = d.cycle_end
-      )
+      and s.period_start <= d.cycle_end
   ), ins as (
     insert into public.billing (
       tenant_id, client_id, bill_id, status, bill_type, bill_date, due_date,
@@ -608,3 +588,280 @@ drop trigger if exists client_reconnected_notify on public.clients;
 create trigger client_reconnected_notify
   after update of disconnection_flag, installation_status on public.clients
   for each row execute function public.notify_on_reconnected();
+
+
+-- ------------------------------------------------------------------
+-- 5. Jobs created before payment (new line) must not say "payment confirmed"
+-- ------------------------------------------------------------------
+create or replace function public.notify_installation_open()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public'
+as $function$
+declare
+  v_customer uuid;
+  v_name text;
+  v_area text;
+  v_tech uuid;
+  v_paid boolean := NEW.service_request_id is not null;
+begin
+  if NEW.job_type = 'installation' then
+    select user_id, customer_name, coalesce(nullif(btrim(area), ''), 'the customer''s address')
+      into v_customer, v_name, v_area
+    from public.clients where id = NEW.client_id;
+
+    begin
+      if v_customer is not null then
+        perform public.team_push(
+          v_customer,
+          case when v_paid then 'Request sent to the technicians' else 'Installation scheduled' end,
+          case when v_paid
+            then 'Your payment is confirmed and your installation request is now with our technicians. Please wait a short while for one to accept it.'
+            else 'Your new line is now with our technicians. One will contact you before visiting.'
+          end
+        );
+      end if;
+    exception when others then
+      null;
+    end;
+
+    begin
+      for v_tech in
+        select tu.user_id
+        from public.tenant_users tu
+        join public.clients c on c.tenant_id = tu.tenant_id
+        where c.id = NEW.client_id and tu.role = 'technician'
+      loop
+        perform public.team_push(
+          v_tech,
+          'New installation job',
+          case when v_paid then 'Payment confirmed for ' else 'New line for ' end
+            || coalesce(v_name, 'a customer') || ' (' || v_area || '). Open Jobs to accept it.'
+        );
+      end loop;
+    exception when others then
+      null;
+    end;
+  end if;
+  return NEW;
+exception when others then
+  return NEW;
+end;
+$function$;
+
+-- ------------------------------------------------------------------
+-- 6. Verifying an install payment reuses the line's open installation job
+--    (admin_add_line_as now opens the job before payment; without this a second job appeared)
+--    Same as the live function except the "if v_new_customer" job step.
+-- ------------------------------------------------------------------
+create or replace function public.verify_payment_submission_as(p_submission_id uuid, p_actor uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $function$
+declare
+  sub public.payment_submissions%rowtype;
+  part public.payment_submissions%rowtype;
+  req public.service_requests%rowtype;
+  cl public.clients%rowtype;
+  bill public.billing%rowtype;
+  pay public.payments%rowtype;
+  v_email text;
+  v_new_customer boolean;
+  v_total numeric;
+  v_paid numeric;
+  v_remaining numeric;
+  v_amount numeric := 0;
+  v_left_after numeric := 0;
+  v_bills text;
+  v_receipts text;
+  v_first_payment uuid;
+  v_open_job uuid;
+begin
+  select * into sub from public.payment_submissions where id = p_submission_id for update;
+  if not found then
+    raise exception 'Payment submission not found.';
+  end if;
+
+  if not public.actor_is_payment_staff(p_actor, sub.tenant_id) then
+    raise exception 'Only accounting or admin staff can verify payments.';
+  end if;
+
+  if lower(coalesce(sub.status, 'pending')) <> 'pending' then
+    raise exception 'This submission was already %.', lower(sub.status);
+  end if;
+
+  if sub.client_id is null or (sub.service_request_id is null and sub.billing_id is null) then
+    raise exception 'This submission is missing its client, plan application or bill.';
+  end if;
+
+  select * into cl from public.clients where id = sub.client_id;
+
+  if sub.user_id = p_actor or cl.user_id = p_actor then
+    raise exception 'You cannot approve a payment for your own account.';
+  end if;
+
+  if public.reference_in_use(sub.tenant_id, sub.reference_number, sub.id) then
+    raise exception 'Reference % was already used on another payment (a reused receipt?).', sub.reference_number;
+  end if;
+
+  if sub.billing_id is not null then
+    for part in
+      select * from public.payment_submissions
+      where status = 'Pending'
+        and (id = sub.id or (sub.group_id is not null and group_id = sub.group_id and client_id = sub.client_id and tenant_id = sub.tenant_id))
+      order by (id = coalesce(group_id, id)), created_at
+      for update
+    loop
+      select * into bill from public.billing where id = part.billing_id and client_id = part.client_id for update;
+      if not found then
+        raise exception 'The bill for this payment no longer exists.';
+      end if;
+
+      if lower(coalesce(bill.status, '')) in ('cancelled', 'canceled', 'void', 'waived') then
+        raise exception 'Bill % is no longer open (%).', bill.bill_id, bill.status;
+      end if;
+
+      v_total := coalesce(bill.final_amount, bill.amount_due, bill.original_amount, 0);
+      select coalesce(sum(amount_paid) filter (where amount_paid > 0), 0) into v_paid
+      from public.payments where billing_id = bill.id;
+      v_remaining := v_total - v_paid;
+
+      if v_remaining <= 0 then
+        raise exception 'Bill % is already fully paid. Reject this payment.', bill.bill_id;
+      end if;
+
+      if part.amount_claimed > v_remaining then
+        raise exception 'The customer claims % but only % is left on bill %. Reject it and ask them to resubmit the right amount.',
+          part.amount_claimed, v_remaining, bill.bill_id;
+      end if;
+
+      update public.payment_submissions
+      set status = 'Verified', reviewed_at = now(), reviewed_by = p_actor
+      where id = part.id;
+
+      select p.* into pay
+      from public.payments p
+      join public.payment_submissions s on s.payment_id = p.id
+      where s.id = part.id;
+
+      v_first_payment := coalesce(v_first_payment, pay.id);
+      v_amount := v_amount + part.amount_claimed;
+      v_left_after := v_left_after + (v_remaining - part.amount_claimed);
+      v_bills := concat_ws(', ', v_bills, bill.bill_id);
+      v_receipts := concat_ws(', ', v_receipts, pay.receipt_number);
+
+      select email into v_email from auth.users where id = p_actor;
+      insert into public.audit_log (tenant_id, client_id, changed_by_email, field_name, old_value, new_value)
+      values (
+        part.tenant_id, part.client_id, coalesce(v_email, 'Unknown'), 'payment_verified',
+        coalesce(part.reference_number, ''),
+        coalesce(pay.receipt_number, '') || ' / ' || part.amount_claimed::text || ' / bill ' || coalesce(bill.bill_id, '')
+      );
+    end loop;
+
+    perform public.refresh_disconnection_flag(cl.id);
+
+    return jsonb_build_object(
+      'kind', 'bill',
+      'payment_uuid', v_first_payment,
+      'receipt_number', v_receipts,
+      'amount', v_amount,
+      'plan', null,
+      'bill_id', v_bills,
+      'remaining', v_left_after,
+      'new_customer', false,
+      'customer_name', cl.customer_name,
+      'customer_email', cl.email,
+      'reference', sub.reference_number
+    );
+  end if;
+
+  select * into req from public.service_requests where id = sub.service_request_id;
+
+  if lower(coalesce(req.status, '')) in ('cancelled', 'canceled', 'completed', 'for installation') then
+    raise exception 'This plan application is no longer open (%).', req.status;
+  end if;
+
+  if coalesce(req.requested_amount, 0) > 0 and sub.amount_claimed <> req.requested_amount then
+    raise exception 'Amount mismatch: the customer entered % but % costs %. Reject it and ask them to pay the exact amount.',
+      sub.amount_claimed, req.requested_plan, req.requested_amount;
+  end if;
+
+  v_new_customer :=
+    lower(coalesce(cl.account_status, '')) <> 'active'
+    and lower(coalesce(cl.installation_status, 'pending')) not in ('installed', 'completed', 'done');
+
+  if not exists (select 1 from public.client_services where client_id = cl.id) then
+    insert into public.client_services (tenant_id, client_id, status, installation_status)
+    values (cl.tenant_id, cl.id, 'pending', case when v_new_customer then 'For installation' else cl.installation_status end);
+  end if;
+
+  update public.payment_submissions
+  set status = 'Verified', reviewed_at = now(), reviewed_by = p_actor
+  where id = sub.id;
+
+  select p.* into pay
+  from public.payments p
+  join public.payment_submissions s on s.payment_id = p.id
+  where s.id = sub.id;
+
+  if v_new_customer then
+    update public.clients set installation_status = 'For installation' where id = cl.id;
+
+    update public.service_requests
+    set status = 'For installation', updated_at = now()
+    where id = req.id;
+
+    -- A line added by admin already has an open installation job: link this payment to it.
+    select r.id into v_open_job
+    from public.repair_records r
+    where r.client_id = cl.id
+      and r.job_type = 'installation'
+      and r.service_request_id is null
+      and lower(coalesce(r.status, '')) !~ '(complete|resolved|done|fixed|cancel)'
+    order by r.created_at desc
+    limit 1;
+
+    if v_open_job is not null then
+      update public.repair_records set service_request_id = req.id where id = v_open_job;
+    else
+      insert into public.repair_records (
+        client_id, repair_date, problem_description, status, service_request_id,
+        job_type, latitude, longitude
+      ) values (
+        cl.id, current_date,
+        'New installation: ' || coalesce(req.requested_plan, 'internet plan')
+          || case when req.installation_location_type = 'other' and coalesce(req.installation_area, '') <> ''
+                  then ' at ' || req.installation_area else '' end,
+        'Pending', req.id, 'installation',
+        case when req.installation_location_type = 'other' then req.latitude else coalesce(req.latitude, cl.latitude) end,
+        case when req.installation_location_type = 'other' then req.longitude else coalesce(req.longitude, cl.longitude) end
+      )
+      on conflict (service_request_id) where service_request_id is not null do nothing;
+    end if;
+  end if;
+
+  select email into v_email from auth.users where id = p_actor;
+  insert into public.audit_log (tenant_id, client_id, changed_by_email, field_name, old_value, new_value)
+  values (
+    sub.tenant_id, sub.client_id, coalesce(v_email, 'Unknown'), 'payment_verified',
+    coalesce(sub.reference_number, ''),
+    coalesce(pay.receipt_number, '') || ' / ' || sub.amount_claimed::text || ' / ' || coalesce(req.requested_plan, '')
+  );
+
+  return jsonb_build_object(
+    'kind', 'plan',
+    'payment_uuid', pay.id,
+    'receipt_number', pay.receipt_number,
+    'amount', sub.amount_claimed,
+    'plan', req.requested_plan,
+    'new_customer', v_new_customer,
+    'customer_name', cl.customer_name,
+    'customer_email', cl.email,
+    'reference', sub.reference_number
+  );
+end;
+$function$;

@@ -36,6 +36,7 @@ await applyMigrations(db, [
   '20261206151000_multi_line_staff.sql',
   '20261206170000_multi_line_followups.sql',
   '20261206210000_billing_event_emails.sql',
+  '20261012170000_notify_technicians_new_installation.sql',
   '20261208120000_billing_notifications_prorating_and_newline.sql',
 ])
 await seed(db)
@@ -45,13 +46,24 @@ const one = async (sql, params) => (await q(sql, params))[0]
 const today = `public.today_ph()`
 
 section('1. New line activation flow')
-await t('admin_add_line_as creates client_services, Pending installation job, and Installation Fee bill', async () => {
+await t('admin_add_line_as creates client_services and a Pending installation job, but no install-fee bill', async () => {
   await db.exec(`update public.tenants set install_fee = 250 where id = '${ID.tenant}'`)
+  await db.exec(`
+    drop trigger if exists repair_installation_open_notice on public.repair_records;
+    create trigger repair_installation_open_notice after insert on public.repair_records
+      for each row execute function public.notify_installation_open();
+    insert into auth.users (id, email) values ('e0000000-0000-0000-0000-000000000071', 'tech@pkc.test') on conflict do nothing;
+    insert into public.tenant_users (user_id, tenant_id, role) values ('e0000000-0000-0000-0000-000000000071', '${ID.tenant}', 'technician');
+    delete from net.sent;
+    -- sandbox snapshot predates the collector columns a payment trigger reads
+    alter table public.payment_submissions add column if not exists collected_by uuid;
+  `)
   const res = (await one(
     `select public.admin_add_line_as($1, $2, 'Store', 'Purok 2', '123 Main', 'G1_P750', 15) r`,
     [ID.acc, ID.c1],
   )).r
-  ok(res.id && res.job_id && res.bill_id, JSON.stringify(res))
+  ok(res.id && res.job_id, JSON.stringify(res))
+  ok(!res.bill_id, 'no bill id returned')
 
   const svc = await one(`select status, installation_status from public.client_services where client_id = $1`, [res.id])
   eq(svc.status, 'pending')
@@ -61,10 +73,30 @@ await t('admin_add_line_as creates client_services, Pending installation job, an
   eq(job.job_type, 'installation')
   eq(job.status, 'Pending')
 
-  const bill = await one(`select bill_type, amount_due, status from public.billing where bill_id = $1`, [res.bill_id])
-  eq(bill.bill_type, 'Installation Fee')
-  eq(Number(bill.amount_due), 250)
-  eq(bill.status, 'Unpaid')
+  // The customer pays the install fee through the app; a bill here would charge it twice.
+  eq((await q(`select 1 from public.billing where client_id = $1`, [res.id])).length, 0)
+  globalThis.NEW_LINE = res
+})
+
+await t('a job opened before payment does not say "payment confirmed"', async () => {
+  const sent = (await q(`select body from net.sent`)).map((r) => JSON.stringify(r.body)).join(' ')
+  ok(/Installation scheduled/.test(sent) && /New line for/.test(sent), sent.slice(0, 400))
+  ok(!/payment is confirmed|Payment confirmed/i.test(sent), 'no payment wording: ' + sent.slice(0, 400))
+})
+
+await t('verifying the install payment of a new line reuses its open job (no second job)', async () => {
+  const line = globalThis.NEW_LINE
+  const sr = (await one(
+    `insert into public.service_requests (client_id, user_id, requested_plan, requested_amount, status)
+     values ($1, $2, 'G1_P750', 250, 'Pending') returning id`, [line.id, ID.u1])).id
+  const sub = (await one(
+    `insert into public.payment_submissions (tenant_id, client_id, user_id, service_request_id, amount_claimed, reference_number, status, payment_method, proof_path)
+     values ($1, $2, $3, $4, 250, 'NEWLINE-REF-1', 'Pending', 'GCash', 'x/y/p.jpg') returning id`, [ID.tenant, line.id, ID.u1, sr])).id
+  await one(`select public.verify_payment_submission_as($1, $2) r`, [sub, ID.acc])
+  const jobs = await q(`select id, service_request_id from public.repair_records where client_id = $1 and job_type = 'installation'`, [line.id])
+  eq(jobs.length, 1)
+  eq(jobs[0].id, line.job_id)
+  eq(jobs[0].service_request_id, sr)
 })
 
 section('2. Mid-month vs End-of-month separation and prorated billing')
@@ -120,6 +152,39 @@ await t('mid-month client gets mid-month bill_date, due_date, and period_end', a
   eq(b.due_date.slice(0, 10), '2027-01-15')
   eq(b.billing_period_start.slice(0, 10), '2026-12-15')
   eq(b.billing_period_end.slice(0, 10), '2027-01-14')
+})
+
+await t('switching end-of-month -> mid-month bills only the days not billed yet (no double billing)', async () => {
+  await db.exec(`delete from public.billing;`)
+  await db.exec(`create or replace function public.today_ph() returns date language sql immutable as $$ select date '2026-12-20'; $$;`)
+  await db.exec(`
+    update public.clients
+    set account_status = 'Active', installation_status = 'Installed', install_date = date '2026-10-01',
+        billing_schedule = 'mid_month', billing_day = 15, due_day = 15, plan_name = 'G1_P750'
+    where id = '${ID.c1}';
+    update public.clients set account_status = 'Inactive' where id <> '${ID.c1}';
+    insert into public.billing (tenant_id, client_id, bill_id, status, bill_type, bill_date, due_date, billing_period_start, billing_period_end, amount_due, original_amount, final_amount)
+    values ('${ID.tenant}', '${ID.c1}', 'SAM-DEC', 'Unpaid', 'Monthly', date '2026-12-01', date '2026-12-31', date '2026-12-01', date '2026-12-31', 750, 750, 750);
+  `)
+  const r = (await one(`select public.run_billing_automation() r`)).r
+  eq(r.generated, 1)
+  const b = await one(`select amount_due, billing_period_start::text s, billing_period_end::text e from public.billing where client_id = $1 and bill_id <> 'SAM-DEC'`, [ID.c1])
+  // Dec 15..Jan 14 cycle, Dec 15..31 already billed: only Jan 1..14 = 14/31 * 750 = 338.71
+  eq(b.s.slice(0, 10), '2027-01-01')
+  eq(b.e.slice(0, 10), '2027-01-14')
+  eq(Number(b.amount_due), 338.71)
+  // Running again the same day bills nothing more.
+  eq((await one(`select public.run_billing_automation() r`)).r.generated, 0)
+})
+
+await t('a Waived monthly bill is not billed again', async () => {
+  await db.exec(`delete from public.billing;`)
+  await db.exec(`
+    update public.clients set billing_schedule = 'end_of_month', billing_day = 1, due_day = null where id = '${ID.c1}';
+    insert into public.billing (tenant_id, client_id, bill_id, status, bill_type, bill_date, due_date, billing_period_start, billing_period_end, amount_due, original_amount, final_amount)
+    values ('${ID.tenant}', '${ID.c1}', 'SAM-WAIVED', 'Waived', 'Monthly', date '2026-12-01', date '2026-12-31', date '2026-12-01', date '2026-12-31', 750, 750, 750);
+  `)
+  eq((await one(`select public.run_billing_automation() r`)).r.generated, 0)
 })
 
 section('3. Billing SMS & Email notifications')
