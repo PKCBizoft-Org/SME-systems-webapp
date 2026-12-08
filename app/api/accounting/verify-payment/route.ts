@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
 
   const { data: sub } = await caller.admin
     .from('payment_submissions')
-    .select('id, tenant_id, client_id, amount_claimed, status, group_id')
+    .select('id, tenant_id, client_id, amount_claimed, status, group_id, service_request_id, payment_method, collected_by, remit_proof_path')
     .eq('id', submissionId)
     .maybeSingle()
   if (!sub) return NextResponse.json({ error: 'Payment submission not found.' }, { status: 404 })
@@ -43,6 +43,11 @@ export async function POST(request: NextRequest) {
 
   if (!(await hasTenantRole(caller, sub.tenant_id, ['admin', 'accounting']))) {
     return NextResponse.json({ error: 'Only accounting or admin staff can verify payments.' }, { status: 403 })
+  }
+
+  // Cash installation fee: Accounting attaches a photo of the money handed in ("Remit") first.
+  if (sub.service_request_id && (sub.collected_by || /cash/i.test(sub.payment_method || '')) && !sub.remit_proof_path) {
+    return NextResponse.json({ error: 'Press Remit and add a photo of the money handed in before verifying this cash installation fee.' }, { status: 400 })
   }
 
   if (amount >= SECONDARY_THRESHOLD) {

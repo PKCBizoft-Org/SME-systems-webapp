@@ -46,7 +46,15 @@ type Submission = {
   latitude?: number | null;
   longitude?: number | null;
   captured_at?: string | null;
+  /** Accounting's photo of the money handed in ("Remit"), shown next to the customer's receipt. */
+  remit_proof_path?: string | null;
+  remit_at?: string | null;
 };
+
+/** Cash installation-fee payments need a remit photo before they can be verified. */
+function needsRemit(s: Submission) {
+  return !!s.service_request_id && (!!s.collected_by || /cash/i.test(s.payment_method || ""));
+}
 
 type ClientInfo = {
   id: string;
@@ -137,6 +145,8 @@ export default function PaymentVerificationPage() {
   const [secondaryError, setSecondaryError] = useState("");
 
   const [receiptUrls, setReceiptUrls] = useState<Record<string, string>>({});
+  const [remitUrls, setRemitUrls] = useState<Record<string, string>>({});
+  const [remitBusy, setRemitBusy] = useState<string | null>(null);
   const [proofFor, setProofFor] = useState<string | null>(null);
   const [proofUrl, setProofUrl] = useState<string | null>(null);
   const [proofError, setProofError] = useState<string | null>(null);
@@ -283,6 +293,60 @@ export default function PaymentVerificationPage() {
       cancelled = true;
     };
   }, [submissions, receiptUrls]);
+
+  // Remit photos (Accounting's photo of the money handed in), shown next to the receipt.
+  useEffect(() => {
+    const wanted = submissions.filter(
+      (s) => s.remit_proof_path && bucketOf(s.status) === "pending" && !remitUrls[s.id],
+    );
+    if (wanted.length === 0) return;
+    let cancelled = false;
+    void (async () => {
+      const found: Record<string, string> = {};
+      for (const s of wanted) {
+        const { data } = await supabase.storage.from("payment-proofs").createSignedUrl(s.remit_proof_path as string, 3600);
+        if (data?.signedUrl) found[s.id] = data.signedUrl;
+      }
+      if (!cancelled && Object.keys(found).length) setRemitUrls((prev) => ({ ...prev, ...found }));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [submissions, remitUrls]);
+
+  async function uploadRemit(submission: Submission, file: File | undefined) {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setMessage({ kind: "error", text: "Choose a photo (JPG or PNG) for the remit." });
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setMessage({ kind: "error", text: "That photo is too big (over 10 MB). Take it again at a lower size." });
+      return;
+    }
+    setRemitBusy(submission.id);
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      const uid = userData.user?.id;
+      if (!uid || !submission.client_id) throw new Error("Sign in again, then retry.");
+      const ext = file.type === "image/png" ? "png" : "jpg";
+      const path = `${uid}/${submission.client_id}/remit-${submission.id}-${Date.now()}.${ext}`;
+      const up = await supabase.storage.from("payment-proofs").upload(path, file, { contentType: file.type, upsert: false });
+      if (up.error) throw new Error(up.error.message);
+      const { error } = await supabase.rpc("set_remit_proof", { p_submission: submission.id, p_path: path });
+      if (error) throw new Error(error.message);
+      const { data: signed } = await supabase.storage.from("payment-proofs").createSignedUrl(path, 3600);
+      setSubmissions((prev) =>
+        prev.map((s) => (s.id === submission.id ? { ...s, remit_proof_path: path, remit_at: new Date().toISOString() } : s)),
+      );
+      if (signed?.signedUrl) setRemitUrls((prev) => ({ ...prev, [submission.id]: signed.signedUrl }));
+      setMessage({ kind: "ok", text: "Remit photo saved. Compare it with the customer's receipt, then verify." });
+    } catch (error) {
+      setMessage({ kind: "error", text: `Could not save the remit photo: ${error instanceof Error ? error.message : "please try again"}` });
+    } finally {
+      setRemitBusy(null);
+    }
+  }
 
   // Fingerprint pending receipts (SHA-256, server-side) so the duplicate guard can spot a
   // re-sent screenshot. Runs once per submission — only those still missing a hash.
@@ -943,11 +1007,27 @@ export default function PaymentVerificationPage() {
                       </p>
                     );
                   })()}
-                  {bucket === "pending" && receiptUrls[s.id] && proofFor !== s.id && (
-                    <a href={receiptUrls[s.id]} target="_blank" rel="noreferrer" className={styles.proof} style={{ display: "block" }}>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={receiptUrls[s.id]} alt="Customer payment receipt" />
-                    </a>
+                  {bucket === "pending" && (receiptUrls[s.id] || remitUrls[s.id]) && proofFor !== s.id && (
+                    // Side by side: what the customer sent, and Accounting's remit photo.
+                    <div style={{ display: "grid", gridTemplateColumns: remitUrls[s.id] && receiptUrls[s.id] ? "1fr 1fr" : "1fr", gap: 10 }}>
+                      {receiptUrls[s.id] && (
+                        <a href={receiptUrls[s.id]} target="_blank" rel="noreferrer" className={styles.proof} style={{ display: "block" }}>
+                          <small style={{ display: "block", opacity: 0.7, marginBottom: 4 }}>Customer&apos;s receipt</small>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={receiptUrls[s.id]} alt="Customer payment receipt" />
+                        </a>
+                      )}
+                      {remitUrls[s.id] && (
+                        <a href={remitUrls[s.id]} target="_blank" rel="noreferrer" className={styles.proof} style={{ display: "block" }}>
+                          <small style={{ display: "block", opacity: 0.7, marginBottom: 4 }}>Remit (money handed in)</small>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={remitUrls[s.id]} alt="Remit photo" />
+                        </a>
+                      )}
+                    </div>
+                  )}
+                  {bucket === "pending" && needsRemit(s) && !s.remit_proof_path && (
+                    <p className={styles.reason}>Cash installation fee: press Remit and add a photo of the money handed in before verifying.</p>
                   )}
                   {bucket === "pending" && !s.proof_path && (
                     <p className={styles.reason}>No receipt was attached to this payment.</p>
@@ -975,10 +1055,29 @@ export default function PaymentVerificationPage() {
                     )}
                     {bucket === "pending" && (
                       <>
+                        <label className={styles.ghost} style={{ cursor: remitBusy === s.id ? "wait" : "pointer" }}>
+                          {remitBusy === s.id ? "Saving…" : s.remit_proof_path ? "Retake remit photo" : "Remit"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            hidden
+                            disabled={remitBusy === s.id}
+                            onChange={(e) => {
+                              void uploadRemit(s, e.target.files?.[0]);
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
                         <button className={styles.reject} disabled={busy} onClick={() => openReject(s)}>
                           Reject
                         </button>
-                        <button className={styles.verify} disabled={busy} onClick={() => verify(s)}>
+                        <button
+                          className={styles.verify}
+                          disabled={busy || (needsRemit(s) && !s.remit_proof_path)}
+                          title={needsRemit(s) && !s.remit_proof_path ? "Add the remit photo first" : undefined}
+                          onClick={() => verify(s)}
+                        >
                           {busy ? "Working…" : "Verify payment"}
                         </button>
                       </>
