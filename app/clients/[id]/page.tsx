@@ -103,6 +103,8 @@ type Repair = {
   arrived_at?: string | null;
   completed_at?: string | null;
   customer_signed_at?: string | null;
+  hold_reason?: string | null;
+  held_at?: string | null;
   photos: RepairPhoto[];
 };
 type RepairPhoto = {
@@ -967,6 +969,19 @@ export default function ClientDetailPage() {
     if (!opened) setError("Allow pop-ups for this site to open the report.");
   };
 
+  // A technician reported "Cannot be installed"; once it is possible, the admin reopens it.
+  const reopenHeld = async (repair: Repair) => {
+    if (!window.confirm("Reopen this installation? It goes back to the technicians' Open jobs and they get a notice.")) return;
+    setDeletingId(repair.id);
+    const { error: reopenError } = await createClient().rpc("reopen_held_job", { p_repair: repair.id });
+    setDeletingId(null);
+    if (reopenError) {
+      setError(reopenError.message);
+      return;
+    }
+    setRepairs((p) => p.map((x) => (x.id === repair.id ? { ...x, status: "Pending" } : x)));
+  };
+
   const deleteRepair = async (repair: Repair) => {
     setDeletingId(repair.id);
     const done = await adminDelete({
@@ -1806,6 +1821,16 @@ export default function ClientDetailPage() {
                     </small>
                   </div>
                   <div style={{ display: "flex", gap: 8 }}>
+                    {/^on hold$/i.test(repair.status) && (
+                      <button
+                        className="iconButton"
+                        title="Installing is possible now: send this job back to the technicians' Open jobs"
+                        disabled={deletingId === repair.id}
+                        onClick={() => void reopenHeld(repair)}
+                      >
+                        Reopen
+                      </button>
+                    )}
                     <button className="iconButton" onClick={() => void printJobReport(repair)}>
                       Job report (PDF)
                     </button>
@@ -1818,6 +1843,12 @@ export default function ClientDetailPage() {
                     </button>
                   </div>
                 </div>
+                {/^on hold$/i.test(repair.status) && repair.hold_reason && (
+                  <div className="resolution">
+                    <span>CANNOT BE INSTALLED YET{repair.held_at ? ` · ${formatDate(repair.held_at)}` : ""}</span>
+                    <p>{repair.hold_reason}</p>
+                  </div>
+                )}
                 {repair.resolution && (
                   <div className="resolution">
                     <span>RESOLUTION</span>
