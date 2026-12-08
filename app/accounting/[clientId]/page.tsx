@@ -12,6 +12,7 @@ import { StaffMotion } from "../../components/StaffMotion";
 import { PkcLoader } from "../../components/PkcLoader";
 import { useBusinessName } from "@/app/components/useBusinessName";
 import { openDoc } from "@/lib/openDoc";
+import { adminDelete } from "@/lib/adminDelete";
 
 type Client = {
   id: string;
@@ -1218,6 +1219,35 @@ export default function AccountingCustomerPage() {
                             <button className="row-action" onClick={() => void openRecord(bill, balance)}>
                               Record payment
                             </button>
+                          )}
+                          {paid === 0 && (
+                            <>
+                              {" "}
+                              <button
+                                className="row-action"
+                                title="Delete a wrong bill (admin password). A bill with a payment cannot be deleted; waive it instead."
+                                onClick={() =>
+                                  void adminDelete({
+                                    kind: "bill",
+                                    id: bill.id,
+                                    title: `Delete bill ${bill.bill_id || ""}?`,
+                                    message:
+                                      `${bill.bill_type || "Monthly"} bill of ${formatPeso(amount)} will be deleted for good and noted in Activity. ` +
+                                      ((bill.bill_type || "Monthly") === "Monthly"
+                                        ? "If this month is still unbilled afterwards, the nightly billing makes a corrected bill again. To cancel a month instead, waive it."
+                                        : ""),
+                                    confirmLabel: "Delete bill",
+                                  }).then((r) => {
+                                    if (r?.ok) {
+                                      setBilling((prev) => prev.filter((b) => b.id !== bill.id));
+                                      setFlash(`Bill ${bill.bill_id || ""} deleted.`);
+                                    }
+                                  })
+                                }
+                              >
+                                Delete
+                              </button>
+                            </>
                           )}
                         </td>
                       </tr>

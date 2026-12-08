@@ -5,7 +5,7 @@ import { createClient } from '@/lib/supabaseClient'
 // One pop-up for every delete or remove in the web app: shows what will happen, asks the
 // admin password, and lets the server do the delete (/api/admin/delete).
 // Resolves with the server's answer, or null when the admin cancels.
-export type DeleteKind = 'customer' | 'restore_customer' | 'site_photo' | 'repair' | 'kit' | 'item' | 'staff' | 'phrase'
+export type DeleteKind = 'customer' | 'restore_customer' | 'site_photo' | 'repair' | 'kit' | 'item' | 'staff' | 'phrase' | 'bill'
 export type DeleteResult = { ok: true; result?: string } | null
 
 export function adminDelete(opts: {

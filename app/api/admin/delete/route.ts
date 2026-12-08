@@ -6,7 +6,7 @@ import { verifyAdminPassword } from '@/lib/adminPassword'
 // their password, the server checks it, then deletes with the service role. The database
 // refuses the same deletes when they come straight from the browser.
 const BUCKET = 'client-media'
-const KINDS = ['customer', 'restore_customer', 'site_photo', 'repair', 'kit', 'item', 'staff', 'phrase'] as const
+const KINDS = ['customer', 'restore_customer', 'site_photo', 'repair', 'kit', 'item', 'staff', 'phrase', 'bill'] as const
 type Kind = (typeof KINDS)[number]
 
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status })
@@ -48,6 +48,10 @@ export async function POST(request: NextRequest) {
     label = row?.name ?? row?.phrase ?? ''
   } else if (kind === 'staff') {
     tenantId = str(body.tenantId)
+  } else if (kind === 'bill') {
+    const { data } = await db.from('billing').select('tenant_id, bill_id').eq('id', id).maybeSingle()
+    tenantId = data?.tenant_id ?? ''
+    label = data?.bill_id ?? ''
   }
   if (!tenantId) return bad('Not found.', 404)
 
@@ -80,6 +84,12 @@ export async function POST(request: NextRequest) {
   switch (kind) {
     case 'customer': {
       const { data, error } = await db.rpc('admin_remove_client_as', { p_actor: caller.user.id, p_client: id })
+      if (error) return bad(error.message)
+      return NextResponse.json({ ok: true, result: data, label })
+    }
+    case 'bill': {
+      // Refuses bills that already have a payment or a sent payment (use Waive for those).
+      const { data, error } = await db.rpc('admin_delete_bill_as', { p_actor: caller.user.id, p_bill: id })
       if (error) return bad(error.message)
       return NextResponse.json({ ok: true, result: data, label })
     }
