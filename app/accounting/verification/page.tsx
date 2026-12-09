@@ -552,7 +552,7 @@ export default function PaymentVerificationPage() {
               ? `Bill ${billRef} is partly paid — ${formatPeso(left)} is still due.`
               : `Bill ${billRef} is now fully paid.`
             : toInstall
-              ? "The installation job was sent to the technicians and they were notified to get to work."
+              ? "The installation job is with the technicians (it opened when the customer applied)."
               : "Their plan is now set up.") +
           (result?.emailed ? " The customer was emailed." : " (No email was sent.)"),
       });
