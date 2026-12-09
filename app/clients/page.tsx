@@ -31,6 +31,8 @@ type Client = {
 }
 
 // Lines of one customer share the login, or point to the same holder record.
+// Signed in to the customer app: their own login, or a line under an app account holder.
+const hasAppLogin = (c: Client) => Boolean(c.user_id || c.account_holder_id)
 const lineGroup = (c: Client) => c.user_id || c.account_holder_id || c.id
 
 type Filters = {
@@ -39,6 +41,7 @@ type Filters = {
   plan: string
   installation: string
   account: string
+  app: string
   from: string
   to: string
 }
@@ -61,6 +64,7 @@ const DEFAULT_FILTERS: Filters = {
   plan: '',
   installation: '',
   account: '',
+  app: '',
   from: '',
   to: '',
 }
@@ -403,6 +407,7 @@ export default function ClientsPage() {
       if (filters.plan && plan !== filters.plan) return false
       if (filters.installation && installation !== filters.installation) return false
       if (filters.account && account !== filters.account) return false
+      if (filters.app && (filters.app === 'yes') !== hasAppLogin(client)) return false
       if (filters.from && (!installDate || installDate < filters.from)) return false
       if (filters.to && (!installDate || installDate > filters.to)) return false
 
@@ -896,6 +901,25 @@ export default function ClientsPage() {
                 </select>
               </label>
 
+              {/* APP LOGIN */}
+
+              <label className="field">
+                <span className="fieldLabel">
+                  📱 Customer app
+                </span>
+
+                <select
+                  value={filters.app}
+                  onChange={(event) =>
+                    updateFilter('app', event.target.value)
+                  }
+                >
+                  <option value="">Everyone</option>
+                  <option value="yes">Linked to the app</option>
+                  <option value="no">Not linked yet</option>
+                </select>
+              </label>
+
               {/* DATE FROM */}
 
               <label className="field">
@@ -1079,6 +1103,9 @@ export default function ClientsPage() {
                               'Unnamed client'}
                             {(lineCounts.get(lineGroup(client)) || 1) > 1 && (
                               <span className="linesTag">{lineCounts.get(lineGroup(client))} lines</span>
+                            )}
+                            {hasAppLogin(client) && (
+                              <span className="linesTag" title="Linked to a customer app login">App</span>
                             )}
                           </div>
 
