@@ -46,14 +46,17 @@ type Submission = {
   latitude?: number | null;
   longitude?: number | null;
   captured_at?: string | null;
-  /** Accounting's photo of the money handed in ("Remit"), shown next to the customer's receipt. */
+  /** The technician's photo of the money handed in ("Remit"), shown next to the customer's receipt. */
   remit_proof_path?: string | null;
   remit_at?: string | null;
 };
 
 /** Cash installation-fee payments need a remit photo before they can be verified. */
-function needsRemit(s: Submission) {
-  return !!s.service_request_id && (!!s.collected_by || /cash/i.test(s.payment_method || ""));
+function needsRemit(s: Submission, bills: Map<string, BillInfo>) {
+  // Cash paid to the technician; a collector's cash goes through the collector's remittance instead.
+  if (!/^cash$/i.test((s.payment_method || "").trim()) || s.collected_by) return false;
+  if (s.service_request_id && !s.billing_id) return true;
+  return s.billing_id ? bills.get(s.billing_id)?.bill_type === "Installation Fee" : false;
 }
 
 type ClientInfo = {
@@ -75,6 +78,7 @@ type RequestInfo = {
 type BillInfo = {
   id: string;
   bill_id: string | null;
+  bill_type?: string | null;
   due_date: string | null;
   billing_period_start: string | null;
   billing_period_end: string | null;
@@ -146,7 +150,6 @@ export default function PaymentVerificationPage() {
 
   const [receiptUrls, setReceiptUrls] = useState<Record<string, string>>({});
   const [remitUrls, setRemitUrls] = useState<Record<string, string>>({});
-  const [remitBusy, setRemitBusy] = useState<string | null>(null);
   const [proofFor, setProofFor] = useState<string | null>(null);
   const [proofUrl, setProofUrl] = useState<string | null>(null);
   const [proofError, setProofError] = useState<string | null>(null);
@@ -218,7 +221,7 @@ export default function PaymentVerificationPage() {
         billIds.length
           ? supabase
               .from("billing_balances")
-              .select("id, bill_id, due_date, billing_period_start, billing_period_end, amount, paid, balance, status")
+              .select("id, bill_id, bill_type, due_date, billing_period_start, billing_period_end, amount, paid, balance, status")
               .in("id", billIds)
           : Promise.resolve({ data: [], error: null }),
       ]);
@@ -294,7 +297,7 @@ export default function PaymentVerificationPage() {
     };
   }, [submissions, receiptUrls]);
 
-  // Remit photos (Accounting's photo of the money handed in), shown next to the receipt.
+  // Remit photos (the technician's photo of the money handed in), shown next to the receipt.
   useEffect(() => {
     const wanted = submissions.filter(
       (s) => s.remit_proof_path && bucketOf(s.status) === "pending" && !remitUrls[s.id],
@@ -314,42 +317,8 @@ export default function PaymentVerificationPage() {
     };
   }, [submissions, remitUrls]);
 
-  async function uploadRemit(submission: Submission, file: File | undefined) {
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setMessage({ kind: "error", text: "Choose a photo (JPG or PNG) for the remit." });
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setMessage({ kind: "error", text: "That photo is too big (over 10 MB). Take it again at a lower size." });
-      return;
-    }
-    setRemitBusy(submission.id);
-    try {
-      const { data: userData } = await supabase.auth.getUser();
-      const uid = userData.user?.id;
-      if (!uid || !submission.client_id) throw new Error("Sign in again, then retry.");
-      const ext = file.type === "image/png" ? "png" : "jpg";
-      const path = `${uid}/${submission.client_id}/remit-${submission.id}-${Date.now()}.${ext}`;
-      const up = await supabase.storage.from("payment-proofs").upload(path, file, { contentType: file.type, upsert: false });
-      if (up.error) throw new Error(up.error.message);
-      const { error } = await supabase.rpc("set_remit_proof", { p_submission: submission.id, p_path: path });
-      if (error) throw new Error(error.message);
-      const { data: signed } = await supabase.storage.from("payment-proofs").createSignedUrl(path, 3600);
-      setSubmissions((prev) =>
-        prev.map((s) => (s.id === submission.id ? { ...s, remit_proof_path: path, remit_at: new Date().toISOString() } : s)),
-      );
-      if (signed?.signedUrl) setRemitUrls((prev) => ({ ...prev, [submission.id]: signed.signedUrl }));
-      setMessage({ kind: "ok", text: "Remit photo saved. Compare it with the customer's receipt, then verify." });
-    } catch (error) {
-      setMessage({ kind: "error", text: `Could not save the remit photo: ${error instanceof Error ? error.message : "please try again"}` });
-    } finally {
-      setRemitBusy(null);
-    }
-  }
-
   // Fingerprint pending receipts (SHA-256, server-side) so the duplicate guard can spot a
-  // re-sent screenshot. Runs once per submission — only those still missing a hash.
+  // re-sent screenshot. Runs once per submission â€” only those still missing a hash.
   useEffect(() => {
     const wanted = submissions.filter(
       (s) => s.proof_path && !s.proof_hash && bucketOf(s.status) === "pending",
@@ -390,7 +359,7 @@ export default function PaymentVerificationPage() {
   );
 
   // Reads the Ref No. and Amount off the receipt image (OCR, in the browser) and compares
-  // them with what the customer typed — catches edited amounts and re-screenshots where the
+  // them with what the customer typed â€” catches edited amounts and re-screenshots where the
   // typed reference was changed. It confirms consistency, not that the receipt is genuine.
   async function runOcr(s: Submission) {
     if (!s.proof_path) return;
@@ -429,8 +398,8 @@ export default function PaymentVerificationPage() {
         if (headers) {
           const summary = mismatch
             ? `Receipt image contradicts typed details` +
-              (refMatch === false ? ` (ref ${imgRef} ≠ typed ${typedRef})` : "") +
-              (amountMatch === false ? ` (amount ${imgAmount} ≠ claimed ${claimed})` : "")
+              (refMatch === false ? ` (ref ${imgRef} â‰  typed ${typedRef})` : "") +
+              (amountMatch === false ? ` (amount ${imgAmount} â‰  claimed ${claimed})` : "")
             : "";
           void fetch("/api/accounting/ocr-flag", {
             method: "POST",
@@ -490,8 +459,8 @@ export default function PaymentVerificationPage() {
     const diff = claimed - expected;
     if (Math.abs(diff) < 1) return null;
     return diff < 0
-      ? `Short by ${formatPeso(-diff)} — claims ${formatPeso(claimed)} but ${formatPeso(expected)} is due.`
-      : `Over by ${formatPeso(diff)} — claims ${formatPeso(claimed)} but only ${formatPeso(expected)} is due (the extra becomes credit).`;
+      ? `Short by ${formatPeso(-diff)} â€” claims ${formatPeso(claimed)} but ${formatPeso(expected)} is due.`
+      : `Over by ${formatPeso(diff)} â€” claims ${formatPeso(claimed)} but only ${formatPeso(expected)} is due (the extra becomes credit).`;
   }
 
   // Every part of the same receipt (just the submission itself when it is not split).
@@ -549,7 +518,7 @@ export default function PaymentVerificationPage() {
           `Verified ${formatPeso(Number(result?.result?.amount ?? claimed))} for ${client?.customer_name || "the customer"}${receipt ? ` (${receipt})` : ""}. ` +
           (isBill
             ? left > 0
-              ? `Bill ${billRef} is partly paid — ${formatPeso(left)} is still due.`
+              ? `Bill ${billRef} is partly paid â€” ${formatPeso(left)} is still due.`
               : `Bill ${billRef} is now fully paid.`
             : toInstall
               ? "The installation job is with the technicians (it opened when the customer applied)."
@@ -630,7 +599,7 @@ export default function PaymentVerificationPage() {
         facts: [
           ["From", client?.customer_name || "this customer"],
           ["Method", submission.payment_method || "Payment"],
-          ["Reference", reference || "—"],
+          ["Reference", reference || "â€”"],
         ],
         detail: `One receipt for ${group.length} bills (${billRefs}). This records all of them and emails the customer once.`,
       });
@@ -643,7 +612,7 @@ export default function PaymentVerificationPage() {
       facts: [
         ["From", client?.customer_name || "this customer"],
         ["Method", submission.payment_method || "Payment"],
-        ["Reference", reference || "—"],
+        ["Reference", reference || "â€”"],
       ],
       detail: submission.billing_id
         ? `This records the payment against bill ${bill?.bill_id || ""} and emails the customer.` +
@@ -715,11 +684,11 @@ export default function PaymentVerificationPage() {
         <section className={styles.hero}>
           <div>
             <Link href="/accounting" className={styles.back}>
-              ← Accounting
+              â† Accounting
             </Link>
             <h1>Payment verification</h1>
             <Link href="/accounting/signals" style={{ fontSize: 14, display: "inline-block", marginBottom: 6 }}>
-              🚩 Fraud &amp; ops signals →
+              ðŸš© Fraud &amp; ops signals â†’
             </Link>
             <p>
               Check each GCash or bank payment against your own transaction history, then verify it. Verifying records the
@@ -727,7 +696,7 @@ export default function PaymentVerificationPage() {
             </p>
           </div>
           <button className={styles.refresh} onClick={() => void load(true)} disabled={refreshing}>
-            {refreshing ? "Refreshing…" : "↻ Refresh"}
+            {refreshing ? "Refreshingâ€¦" : "â†» Refresh"}
           </button>
         </section>
 
@@ -788,7 +757,7 @@ export default function PaymentVerificationPage() {
                         <div>
                           <dt>Paying bill</dt>
                           <dd>
-                            {bill?.bill_id || "—"}
+                            {bill?.bill_id || "â€”"}
                             {bill?.due_date && <em> (due {formatDate(bill.due_date)})</em>}
                           </dd>
                         </div>
@@ -796,7 +765,7 @@ export default function PaymentVerificationPage() {
                           <div>
                             <dt>Billing period</dt>
                             <dd>
-                              {formatDate(bill.billing_period_start)} – {formatDate(bill.billing_period_end)}
+                              {formatDate(bill.billing_period_start)} â€“ {formatDate(bill.billing_period_end)}
                             </dd>
                           </div>
                         )}
@@ -821,7 +790,7 @@ export default function PaymentVerificationPage() {
                     ) : (
                       <div>
                         <dt>Plan</dt>
-                        <dd>{planLabel(request?.requested_plan) || "—"}</dd>
+                        <dd>{planLabel(request?.requested_plan) || "â€”"}</dd>
                       </div>
                     )}
                     <div>
@@ -864,7 +833,7 @@ export default function PaymentVerificationPage() {
                     )}
                     <div>
                       <dt>Method</dt>
-                      <dd>{s.collected_by ? "Cash (collector)" : s.payment_method || "—"}</dd>
+                      <dd>{s.collected_by ? "Cash (collector)" : s.payment_method || "â€”"}</dd>
                     </div>
                     {s.collected_by && (
                       <>
@@ -877,7 +846,7 @@ export default function PaymentVerificationPage() {
                         </div>
                         <div>
                           <dt>Paid by</dt>
-                          <dd>{s.paid_by || "—"}</dd>
+                          <dd>{s.paid_by || "â€”"}</dd>
                         </div>
                         <div>
                           <dt>Where</dt>
@@ -895,7 +864,7 @@ export default function PaymentVerificationPage() {
                     )}
                     <div>
                       <dt>Reference no.</dt>
-                      <dd className={styles.mono}>{s.reference_number || "—"}</dd>
+                      <dd className={styles.mono}>{s.reference_number || "â€”"}</dd>
                     </div>
                     <div>
                       <dt>Paid on</dt>
@@ -933,7 +902,7 @@ export default function PaymentVerificationPage() {
                           fontWeight: 600,
                         }}
                       >
-                        ⚠ Possible duplicate — {what} was {already ? "already approved" : "also submitted"} {whose} on{" "}
+                        âš  Possible duplicate â€” {what} was {already ? "already approved" : "also submitted"} {whose} on{" "}
                         {formatDate(dup.twin.created_at)}. Check carefully before approving.
                       </p>
                     );
@@ -955,7 +924,7 @@ export default function PaymentVerificationPage() {
                           fontWeight: 600,
                         }}
                       >
-                        💳 Amount mismatch — {note}
+                        ðŸ’³ Amount mismatch â€” {note}
                       </p>
                     );
                   })()}
@@ -964,7 +933,7 @@ export default function PaymentVerificationPage() {
                     if (r.state === "error") {
                       return (
                         <p style={{ color: "#6b7280", fontSize: 13, margin: "8px 0" }}>
-                          🔍 Couldn&apos;t read the receipt clearly — check it by eye.
+                          ðŸ” Couldn&apos;t read the receipt clearly â€” check it by eye.
                         </p>
                       );
                     }
@@ -974,16 +943,16 @@ export default function PaymentVerificationPage() {
                     if (r.ref) {
                       lines.push(
                         `Ref on image ${r.ref}` +
-                          (r.refMatch === false ? ` ✗ (typed ${typedRef || "—"})` : r.refMatch ? " ✓" : ""),
+                          (r.refMatch === false ? ` âœ— (typed ${typedRef || "â€”"})` : r.refMatch ? " âœ“" : ""),
                       );
                     }
                     if (r.amount != null) {
                       lines.push(
                         `Amount on image ${formatPeso(r.amount)}` +
                           (r.amountMatch === false
-                            ? ` ✗ (claimed ${formatPeso(Number(s.amount_claimed || 0))})`
+                            ? ` âœ— (claimed ${formatPeso(Number(s.amount_claimed || 0))})`
                             : r.amountMatch
-                              ? " ✓"
+                              ? " âœ“"
                               : ""),
                       );
                     }
@@ -1002,13 +971,13 @@ export default function PaymentVerificationPage() {
                           fontWeight: 600,
                         }}
                       >
-                        🔍 {bad ? "Receipt doesn’t match — " : "Receipt reads: "}
-                        {lines.join(" · ")}
+                        ðŸ” {bad ? "Receipt doesnâ€™t match â€” " : "Receipt reads: "}
+                        {lines.join(" Â· ")}
                       </p>
                     );
                   })()}
                   {bucket === "pending" && (receiptUrls[s.id] || remitUrls[s.id]) && proofFor !== s.id && (
-                    // Side by side: what the customer sent, and Accounting's remit photo.
+                    // Side by side: what the customer sent, and the technician's remit photo.
                     <div style={{ display: "grid", gridTemplateColumns: remitUrls[s.id] && receiptUrls[s.id] ? "1fr 1fr" : "1fr", gap: 10 }}>
                       {receiptUrls[s.id] && (
                         <a href={receiptUrls[s.id]} target="_blank" rel="noreferrer" className={styles.proof} style={{ display: "block" }}>
@@ -1019,15 +988,15 @@ export default function PaymentVerificationPage() {
                       )}
                       {remitUrls[s.id] && (
                         <a href={remitUrls[s.id]} target="_blank" rel="noreferrer" className={styles.proof} style={{ display: "block" }}>
-                          <small style={{ display: "block", opacity: 0.7, marginBottom: 4 }}>Remit (money handed in)</small>
+                          <small style={{ display: "block", opacity: 0.7, marginBottom: 4 }}>Technician&apos;s remit (money handed in)</small>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={remitUrls[s.id]} alt="Remit photo" />
                         </a>
                       )}
                     </div>
                   )}
-                  {bucket === "pending" && needsRemit(s) && !s.remit_proof_path && (
-                    <p className={styles.reason}>Cash installation fee: press Remit and add a photo of the money handed in before verifying.</p>
+                  {bucket === "pending" && needsRemit(s, bills) && !s.remit_proof_path && (
+                    <p className={styles.reason}>Cash installation fee: waiting for the technician to finish the job, hand in the cash, and press Remit in the app with a photo of it.</p>
                   )}
                   {bucket === "pending" && !s.proof_path && (
                     <p className={styles.reason}>No receipt was attached to this payment.</p>
@@ -1050,35 +1019,21 @@ export default function PaymentVerificationPage() {
                         disabled={ocr[s.id]?.state === "loading"}
                         onClick={() => void runOcr(s)}
                       >
-                        {ocr[s.id]?.state === "loading" ? "Reading…" : "🔍 Read & check receipt"}
+                        {ocr[s.id]?.state === "loading" ? "Readingâ€¦" : "ðŸ” Read & check receipt"}
                       </button>
                     )}
                     {bucket === "pending" && (
                       <>
-                        <label className={styles.ghost} style={{ cursor: remitBusy === s.id ? "wait" : "pointer" }}>
-                          {remitBusy === s.id ? "Saving…" : s.remit_proof_path ? "Retake remit photo" : "Remit"}
-                          <input
-                            type="file"
-                            accept="image/*"
-                            capture="environment"
-                            hidden
-                            disabled={remitBusy === s.id}
-                            onChange={(e) => {
-                              void uploadRemit(s, e.target.files?.[0]);
-                              e.target.value = "";
-                            }}
-                          />
-                        </label>
                         <button className={styles.reject} disabled={busy} onClick={() => openReject(s)}>
                           Reject
                         </button>
                         <button
                           className={styles.verify}
-                          disabled={busy || (needsRemit(s) && !s.remit_proof_path)}
-                          title={needsRemit(s) && !s.remit_proof_path ? "Add the remit photo first" : undefined}
+                          disabled={busy || (needsRemit(s, bills) && !s.remit_proof_path)}
+                          title={needsRemit(s, bills) && !s.remit_proof_path ? "Waiting for the technician's remit photo" : undefined}
                           onClick={() => verify(s)}
                         >
-                          {busy ? "Working…" : "Verify payment"}
+                          {busy ? "Workingâ€¦" : "Verify payment"}
                         </button>
                       </>
                     )}
@@ -1092,7 +1047,7 @@ export default function PaymentVerificationPage() {
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={proofUrl} alt="Customer payment receipt" />
                       ) : (
-                        <p>Loading receipt…</p>
+                        <p>Loading receiptâ€¦</p>
                       )}
                     </div>
                   )}
@@ -1137,7 +1092,7 @@ export default function PaymentVerificationPage() {
                 Cancel
               </button>
               <button className={styles.reject} disabled={busyId === rejecting.id} onClick={() => void confirmReject()}>
-                {busyId === rejecting.id ? "Rejecting…" : "Reject payment"}
+                {busyId === rejecting.id ? "Rejectingâ€¦" : "Reject payment"}
               </button>
             </div>
           </div>
@@ -1216,7 +1171,7 @@ export default function PaymentVerificationPage() {
                 disabled={!secondaryPassword || busyId === needsSecondary.id}
                 onClick={() => void runVerify(needsSecondary, secondaryPassword)}
               >
-                {busyId === needsSecondary.id ? "Checking…" : "Approve payment"}
+                {busyId === needsSecondary.id ? "Checkingâ€¦" : "Approve payment"}
               </button>
             </div>
           </div>
