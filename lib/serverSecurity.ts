@@ -25,15 +25,20 @@ function decodeClaims(token: string): Record<string, unknown> {
   }
 }
 
-async function isLockedStaff(url: string, anon: string, token: string): Promise<boolean> {
-  const asCaller = createClient(url, anon, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: { headers: { Authorization: `Bearer ${token}` } },
-  })
-  const { data, error } = await asCaller.rpc('staff_locked_tenant')
-  // The pre-request hook answers a locked staff member with "business_locked" before the RPC runs.
-  if (error) return /business_locked/.test(error.message)
-  return Boolean(data)
+// True when the user is staff of a business locked for an unpaid Bizoft bill (and not Bizoft staff).
+// Checked with the service-role client and the user's id; any error counts as locked (fail closed).
+async function isLockedStaff(admin: SupabaseClient, userId: string): Promise<boolean> {
+  const [{ data: memberships, error: e1 }, { data: platform, error: e2 }] = await Promise.all([
+    admin.from('tenant_users').select('tenant_id').eq('user_id', userId),
+    admin.from('platform_admins').select('user_id').eq('user_id', userId).maybeSingle(),
+  ])
+  if (e1 || e2) return true
+  if (platform) return false
+  for (const { tenant_id } of memberships ?? []) {
+    const { data, error } = await admin.rpc('tenant_is_locked', { p_tenant: tenant_id })
+    if (error || data === true) return true
+  }
+  return false
 }
 
 // Validates the bearer token with Supabase, then reads the session claims.
@@ -53,7 +58,7 @@ export async function getCaller(request: NextRequest): Promise<Caller | null> {
 
   // Staff of a business locked for an unpaid Bizoft bill are refused here too (the database
   // already refuses them; this covers routes that work through the service-role client).
-  if (await isLockedStaff(url, anon, token)) return null
+  if (await isLockedStaff(admin, data.user.id)) return null
 
   const claims = decodeClaims(token)
 

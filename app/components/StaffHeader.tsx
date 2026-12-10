@@ -45,6 +45,8 @@ type Item = {
   /** Hidden unless my_permissions() includes it. The pages check again on their own. */
   permission?: string;
   adminOnly?: boolean;
+  /** Bizoft staff only (platform_admins). */
+  platformOnly?: boolean;
   badge?: "payments" | "ratings" | "withdrawals";
 };
 
@@ -128,6 +130,7 @@ const GROUPS: { key: GroupKey; label: string; roles: string[]; badge?: Item["bad
     items: [
       { label: "Users", href: "/users" },
       { label: "Permissions", href: "/insights/permissions", permission: "users" },
+      { label: "Bizoft businesses", href: "/platform", platformOnly: true },
     ],
   },
 ];
@@ -141,6 +144,40 @@ const FALLBACK: Partial<Record<StaffSection, GroupKey>> = {
   insights: "reports",
   users: "admin",
 };
+
+const PLATFORM_KEY = "pkc-platform-admin";
+let platform: boolean | undefined;
+let platformRequested = false;
+const platformListeners = new Set<() => void>();
+
+// Bizoft staff (platform admins) also see the Businesses page. Asked once per tab.
+function subscribePlatform(onChange: () => void) {
+  platformListeners.add(onChange);
+  if (!platformRequested) {
+    platformRequested = true;
+    void Promise.resolve(supabase.rpc("user_is_global_admin")).then(({ data }) => {
+      platform = data === true;
+      try {
+        sessionStorage.setItem(PLATFORM_KEY, platform ? "1" : "0");
+      } catch {}
+      platformListeners.forEach((listener) => listener());
+    });
+  }
+  return () => {
+    platformListeners.delete(onChange);
+  };
+}
+
+function getPlatform() {
+  if (platform === undefined) {
+    try {
+      platform = sessionStorage.getItem(PLATFORM_KEY) === "1";
+    } catch {
+      platform = false;
+    }
+  }
+  return platform;
+}
 
 const PERMS_KEY = "pkc-staff-perms";
 let perms: string[] | null | undefined;
@@ -195,6 +232,7 @@ function matches(pathname: string, href: string) {
 export function StaffHeader({ current, roles }: { current: StaffSection; roles: string[] }) {
   const pathname = usePathname() || "";
   const perms = useSyncExternalStore(subscribePerms, getPerms, () => null);
+  const isPlatform = useSyncExternalStore(subscribePlatform, getPlatform, () => false);
   const router = useRouter();
   const [askHome, setAskHome] = useState(false);
   // The business they work for (e.g. PKC NetLink), "Powered by Bizoft" under it.
@@ -213,6 +251,7 @@ export function StaffHeader({ current, roles }: { current: StaffSection; roles: 
       ...group,
       items: group.items.filter(
         (item) =>
+          (!item.platformOnly || isPlatform) &&
           (!item.adminOnly || isAdmin) && (!item.permission || isAdmin || (perms?.includes(item.permission) ?? false)),
       ),
     }))
