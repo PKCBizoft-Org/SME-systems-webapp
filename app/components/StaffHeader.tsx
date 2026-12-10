@@ -9,6 +9,7 @@ import { LowRatingsBadge } from "./LowRatingsBadge";
 import { PendingPaymentsBadge } from "./PendingPaymentsBadge";
 import { PendingWithdrawalsBadge } from "./PendingWithdrawalsBadge";
 import { StaffGuard } from "./StaffGuard";
+import { BusinessLockGate } from "./BusinessLockGate";
 import { GlobalSearch } from "./GlobalSearch";
 import { YesNoDialog } from "./YesNoDialog";
 import { clearBusinessName, useBusinessName } from "./useBusinessName";
@@ -234,6 +235,7 @@ export function StaffHeader({ current, roles }: { current: StaffSection; roles: 
   return (
     <>
       <StaffGuard />
+      <BusinessLockGate />
       {/* soft ambient light behind every staff page */}
       <div className={styles.aurora} aria-hidden="true" />
       <header className={styles.bar}>
