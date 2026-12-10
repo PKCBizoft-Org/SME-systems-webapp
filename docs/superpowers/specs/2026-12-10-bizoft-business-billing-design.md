@@ -100,7 +100,7 @@ host and log into, no shared lock check); UI-only lock (can be bypassed).
   staff can swap in Bizoft's own details later in the Businesses area, with no code change.
 - **Fee:** the user asked Claude to propose one. Starting point is ₱2,500/month flat for PKC NetLink,
   with the first bill for January 2027 (made Jan 1, due Jan 10, locked after Jan 15). Bizoft staff can
-  change it any time. Status: approved by the user (2026-12-10).
+  change it any time. Status: Claude's proposal, not yet confirmed by the user.
 
 ## Left to the builder
 
