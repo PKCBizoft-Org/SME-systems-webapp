@@ -12,7 +12,7 @@ import { StaffGuard } from "./StaffGuard";
 import { BusinessLockGate } from "./BusinessLockGate";
 import { GlobalSearch } from "./GlobalSearch";
 import { YesNoDialog } from "./YesNoDialog";
-import { clearBusinessName, useBusinessName } from "./useBusinessName";
+import { clearBusinessName, useBusinessLogo, useBusinessName } from "./useBusinessName";
 
 const supabase = createClient();
 
@@ -237,6 +237,9 @@ export function StaffHeader({ current, roles }: { current: StaffSection; roles: 
   const [askHome, setAskHome] = useState(false);
   // The business they work for (e.g. PKC NetLink), "Powered by Bizoft" under it.
   const business = useBusinessName();
+  // Its own logo after sign-in; the Bizoft logo when it has none or the image fails.
+  const businessLogo = useBusinessLogo();
+  const [logoFailed, setLogoFailed] = useState(false);
   const closeAskHome = useCallback(() => setAskHome(false), []);
 
   const isAdmin = roles.includes("admin");
@@ -290,7 +293,14 @@ export function StaffHeader({ current, roles }: { current: StaffSection; roles: 
         }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/pkc-logo.webp" alt={`${business || "PKC BIZOFT"} logo`} width={34} height={34} />
+        <img
+          src={businessLogo && !logoFailed ? businessLogo : "/pkc-logo.webp"}
+          alt={`${business || "PKC BIZOFT"} logo`}
+          width={34}
+          height={34}
+          style={{ objectFit: "contain" }}
+          onError={() => setLogoFailed(true)}
+        />
         {business ? (
           <span className={styles.brandTenant}>
             <strong>{business}</strong>

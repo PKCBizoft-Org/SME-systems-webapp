@@ -10,6 +10,8 @@ const { db } = await createDb()
 await db.exec(`
   create table if not exists public.platform_admins (user_id uuid primary key, created_at timestamptz default now());
   alter table public.tenants add column if not exists gcash_qr_url text;
+  create table if not exists public.profiles (id uuid primary key, email text, role text);
+  create table if not exists public.user_profiles (user_id uuid primary key, full_name text, purok text, mobile_number text);
   -- Live definition (the snapshot still has the older tenant-admin version).
   create or replace function public.user_is_global_admin() returns boolean
   language sql stable security definer set search_path = public as $f$
@@ -18,7 +20,10 @@ await db.exec(`
 `)
 await applyMigrations(db, [
   ...(process.env.MIGRATIONS || '').split(',').filter(Boolean),
+  '20261103160000_referral_both_active.sql',
+  '20261128100000_multi_business_referrals.sql',
   '20261211090000_business_billing.sql',
+  '20261211120000_my_business_logo.sql',
 ])
 await seed(db)
 
@@ -170,6 +175,14 @@ await t('payment_details_platform_only', async () => {
 
 await t('generate_not_callable_by_users', async () => {
   await rejects(() => as(ID.acc, `select public.generate_business_bills()`), /permission denied/)
+})
+
+section('Logos')
+await t('my_business_returns_logo', async () => {
+  await db.query(`update public.tenants set logo_url = 'https://x/netlink.webp' where id = $1`, [T])
+  eq((await as(ID.acc, `select logo_url from public.my_business()`)).rows[0].logo_url, 'https://x/netlink.webp', 'staff')
+  eq((await as(ID.u1, `select logo_url, name from public.my_business()`)).rows[0].logo_url, 'https://x/netlink.webp', 'customer')
+  eq((await as(ID.acc2, `select logo_url from public.my_business()`)).rows[0].logo_url, null, 'other business has none')
 })
 
 summary()

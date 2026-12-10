@@ -8,8 +8,11 @@ import { createClient } from "../../lib/supabaseClient";
 // staff pages carry that business's name and PKC BIZOFT stays as "Powered by Bizoft".
 // Looked up once per tab (my_business()), cached in sessionStorage.
 const KEY = "pkc.businessName";
+// Its logo URL ("" = the business has none, so the Bizoft logo shows).
+const LOGO_KEY = "pkc.businessLogo";
 const supabase = createClient();
 let current: string | null = null;
+let logo: string | null = null;
 let loading = false;
 const listeners = new Set<() => void>();
 
@@ -18,14 +21,22 @@ function read(): string | null {
   return current;
 }
 
+function readLogo(): string | null {
+  if (logo === null && typeof window !== "undefined") logo = window.sessionStorage.getItem(LOGO_KEY);
+  return logo;
+}
+
 function load() {
-  if (loading || read()) return;
+  if (loading || (read() && readLogo() !== null)) return;
   loading = true;
   void (async () => {
     try {
       const { data } = await supabase.rpc("my_business");
-      const name = String((Array.isArray(data) ? data[0] : data)?.name || "").trim();
+      const row = Array.isArray(data) ? data[0] : data;
+      const name = String(row?.name || "").trim();
       if (name) {
+        logo = String(row?.logo_url || "").trim();
+        window.sessionStorage.setItem(LOGO_KEY, logo);
         current = name;
         window.sessionStorage.setItem(KEY, name);
         listeners.forEach((fn) => fn());
@@ -63,8 +74,18 @@ export function useBusinessName(): string | null {
   return name;
 }
 
+/** The business's own logo URL, or null when it has none (show the Bizoft logo). */
+export function useBusinessLogo(): string | null {
+  const value = useSyncExternalStore(subscribe, readLogo, () => null);
+  return value ? value : null;
+}
+
 // Call on sign-out, so the next person on this browser sees their own business.
 export function clearBusinessName() {
   current = null;
-  if (typeof window !== "undefined") window.sessionStorage.removeItem(KEY);
+  logo = null;
+  if (typeof window !== "undefined") {
+    window.sessionStorage.removeItem(KEY);
+    window.sessionStorage.removeItem(LOGO_KEY);
+  }
 }
