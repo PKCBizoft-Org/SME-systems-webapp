@@ -242,3 +242,7 @@ exception when others then
   raise notice 'pg_cron schedule was not created: %', sqlerrm;
 end;
 $$;
+
+-- Lock status of any business is not for signed-in users to query directly
+-- (staff learn their own through my_business_lock()). Callers are SECURITY DEFINER helpers.
+revoke execute on function public.tenant_is_locked(uuid, date) from public, anon, authenticated;
