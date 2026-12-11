@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { adminClient } from '@/lib/serverSecurity'
+import { adminClient, tenantHasFeature } from '@/lib/serverSecurity'
 import { sendSms, smsConfigured } from '@/lib/sms'
 
 // Called by the database (a trigger on repair_records) the moment a technician
@@ -41,9 +41,13 @@ export async function POST(request: NextRequest) {
   try {
     const { data: client } = await admin
       .from('clients')
-      .select('customer_name, mobile_number')
+      .select('customer_name, mobile_number, tenant_id')
       .eq('id', claimed.client_id)
       .maybeSingle()
+
+    if (client && !(await tenantHasFeature(client.tenant_id, 'sms', admin))) {
+      return NextResponse.json({ ok: true, skipped: 'sms_not_in_plan' })
+    }
 
     if (!client?.mobile_number) {
       return NextResponse.json({ ok: true, skipped: 'customer has no mobile number' })

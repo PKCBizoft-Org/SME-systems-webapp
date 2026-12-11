@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import QRCode from 'qrcode'
-import { getCaller, isSessionVerified } from '@/lib/serverSecurity'
+import { getCaller, isSessionVerified, requireFeature } from '@/lib/serverSecurity'
 import { requestIp } from '@/lib/requestIp'
 
 // HR > Attendance. Admin and accounting can see it; only admin changes settings.
@@ -11,6 +11,8 @@ const VIEW = ['admin', 'accounting']
 async function authorize(request: NextRequest) {
   const caller = await getCaller(request)
   if (!caller) return { error: NextResponse.json({ error: 'Your session is invalid or expired.' }, { status: 401 }) }
+  const planBlock = await requireFeature(caller, 'attendance')
+  if (planBlock) return { error: planBlock }
   if (!(await isSessionVerified(caller))) {
     return { error: NextResponse.json({ error: 'Finish signing in (email code and secondary password) first.' }, { status: 403 }) }
   }

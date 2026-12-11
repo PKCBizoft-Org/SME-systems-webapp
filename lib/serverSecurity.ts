@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server'
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js'
+import { NextResponse } from 'next/server'
 import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
+import type { FeatureKey } from '@/lib/features'
 
 const STAFF_ROLES = ['admin', 'technician', 'accounting', 'inventory', 'collector']
 
@@ -185,4 +187,30 @@ export async function verifySecondaryPassword(caller: Caller, password: string):
 
   await caller.admin.from('staff_security').update({ failed_attempts: 0, locked_until: null }).eq('user_id', caller.user.id)
   return { ok: true }
+}
+
+// ---- Bizoft plan features ----
+
+// True when the business's plan includes the feature (no plan = everything on).
+// Any error counts as "not included" (fail closed); callers skip the extra, never core work.
+export async function tenantHasFeature(tenantId: string | null | undefined, key: FeatureKey, admin?: SupabaseClient | null) {
+  if (!tenantId) return false
+  const client = admin ?? adminClient()
+  if (!client) return false
+  const { data, error } = await client.rpc('tenant_has_feature', { p_tenant: tenantId, p_key: key })
+  return !error && data === true
+}
+
+// A 403 response when the caller's business does not have the feature, else null.
+// Bizoft staff (platform admins) are never refused.
+export async function requireFeature(caller: Caller, key: FeatureKey): Promise<NextResponse | null> {
+  const [{ data: platform }, { data: memberships }, { data: client }] = await Promise.all([
+    caller.admin.from('platform_admins').select('user_id').eq('user_id', caller.user.id).maybeSingle(),
+    caller.admin.from('tenant_users').select('tenant_id').eq('user_id', caller.user.id).order('tenant_id').limit(1),
+    caller.admin.from('clients').select('tenant_id').eq('user_id', caller.user.id).not('tenant_id', 'is', null).limit(1),
+  ])
+  if (platform) return null
+  const tenantId = (memberships?.[0]?.tenant_id ?? client?.[0]?.tenant_id ?? null) as string | null
+  if (!tenantId || (await tenantHasFeature(tenantId, key, caller.admin))) return null
+  return NextResponse.json({ error: 'feature_not_in_plan', feature: key }, { status: 403 })
 }

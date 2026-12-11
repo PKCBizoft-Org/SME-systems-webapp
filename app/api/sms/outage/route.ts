@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { adminClient } from '@/lib/serverSecurity'
 import { sendBulkSms, smsConfigured } from '@/lib/sms'
+import { tenantHasFeature } from '@/lib/serverSecurity'
 
 // Called by the database when an outage is posted or marked fixed. Texts every
 // active customer in those areas (app or no app) once per outage and event.
@@ -32,6 +33,7 @@ export async function POST(request: NextRequest) {
 
   const { data: tenant } = await admin.from('tenants').select('name, sms_enabled').eq('id', outage.tenant_id).maybeSingle()
   if (!tenant?.sms_enabled) return NextResponse.json({ ok: true, skipped: 'texts are off for this business' })
+  if (!(await tenantHasFeature(outage.tenant_id, 'sms', admin))) return NextResponse.json({ ok: true, skipped: 'sms_not_in_plan' })
 
   const { data: audience, error } = await admin.rpc('outage_sms_audience', { p_outage: outageId })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })

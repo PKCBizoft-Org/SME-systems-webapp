@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { adminClient } from '@/lib/serverSecurity'
+import { adminClient, tenantHasFeature } from '@/lib/serverSecurity'
 import { messengerConfigured, profileFirstName, sendImage, sendText, sendTyping, validSignature } from '@/lib/messenger/graph'
 import { getThread, handleImage, handleMessage, isPaused, PAUSE_HOURS } from '@/lib/messenger/handle'
 import { say, detectLang } from '@/lib/messenger/brain'
@@ -49,6 +49,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Bad JSON.' }, { status: 400 })
   }
   if (body.object !== 'page') return NextResponse.json({ ok: true })
+  // No bot replies (and nothing stored) when the business's plan has no Messenger.
+  if (!(await tenantHasFeature(tenantId, 'messenger', admin))) return NextResponse.json({ ok: true, skipped: 'messenger_not_in_plan' })
 
   for (const entry of body.entry || []) {
     for (const ev of entry.messaging || []) {

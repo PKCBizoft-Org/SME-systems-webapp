@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getCaller, hasTenantRole, isSessionVerified } from '@/lib/serverSecurity'
+import { getCaller, hasTenantRole, isSessionVerified, requireFeature } from '@/lib/serverSecurity'
 import { smtpConfigured } from '@/lib/mailer'
 import { sendWithdrawalEmail } from '@/lib/notifyEmail'
 
@@ -11,6 +11,8 @@ const ACTIONS = ['processing', 'paid', 'reject']
 export async function POST(request: NextRequest) {
   const caller = await getCaller(request)
   if (!caller) return NextResponse.json({ error: 'Your session is invalid or expired.' }, { status: 401 })
+  const planBlock = await requireFeature(caller, 'referrals')
+  if (planBlock) return planBlock
   if (!(await isSessionVerified(caller))) {
     return NextResponse.json({ error: 'Finish signing in (email code and secondary password) first.' }, { status: 403 })
   }

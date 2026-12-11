@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { billingSmsText, sendSms, smsConfigured, type BillingSmsKind } from '@/lib/sms'
+import { tenantHasFeature } from '@/lib/serverSecurity'
 
 // Sends one billing text at most once per (refId, kind): the row in sms_sent is
 // claimed first, so a retry or a second cron run can never text the customer twice.
@@ -10,6 +11,8 @@ export async function sendBillingSmsOnce(
   row: { refId: string; kind: BillingSmsKind; tenantId?: string | null; clientId?: string | null; mobile: string; text: string },
 ): Promise<'sent' | 'skipped' | 'failed'> {
   if (!smsConfigured()) return 'skipped'
+  // No texts when the business's plan has no SMS.
+  if (row.tenantId && !(await tenantHasFeature(row.tenantId, 'sms', admin))) return 'skipped'
 
   const { data: claimed, error: claimError } = await admin
     .from('sms_sent')
@@ -56,6 +59,7 @@ export async function smsTargetForClient(admin: SupabaseClient, clientId: string
   if (!data || !mobile) return null
   const { data: tenant } = await admin.from('tenants').select('name, sms_enabled').eq('id', data.tenant_id).maybeSingle()
   if (!tenant?.sms_enabled) return null
+  if (!(await tenantHasFeature(data.tenant_id, 'sms', admin))) return null
   return { tenantId: data.tenant_id as string, name: data.customer_name as string | null, business: tenant.name || null, mobile }
 }
 

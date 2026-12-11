@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getCaller, isSessionVerified, type Caller } from '@/lib/serverSecurity'
+import { getCaller, isSessionVerified, type Caller, requireFeature } from '@/lib/serverSecurity'
 import { notifyLead } from '@/lib/messenger/leadUpdates'
 
 // New-connection leads from Messenger, as a survey workflow:
@@ -21,6 +21,8 @@ type Access = { caller: Caller; staffTenants: string[]; techTenants: string[] }
 async function access(request: NextRequest): Promise<Access | { error: NextResponse }> {
   const caller = await getCaller(request)
   if (!caller) return { error: NextResponse.json({ error: 'Your session is invalid or expired.' }, { status: 401 }) }
+  const planBlock = await requireFeature(caller, 'messenger')
+  if (planBlock) return { error: planBlock }
   const { data } = await caller.admin.from('tenant_users').select('tenant_id, role').eq('user_id', caller.user.id)
   const rows = data || []
   const verified = rows.some((r) => STAFF.includes(String(r.role))) ? await isSessionVerified(caller) : false

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getCaller, isSessionVerified } from '@/lib/serverSecurity'
+import { getCaller, isSessionVerified, requireFeature } from '@/lib/serverSecurity'
 import { requestIp } from '@/lib/requestIp'
 
 // Office staff time in / out on a computer. Allowed only from a saved office network
@@ -11,6 +11,8 @@ const OFFICE = ['admin', 'accounting', 'inventory']
 async function staff(request: NextRequest) {
   const caller = await getCaller(request)
   if (!caller) return { error: NextResponse.json({ error: 'Your session is invalid or expired.' }, { status: 401 }) }
+  const planBlock = await requireFeature(caller, 'attendance')
+  if (planBlock) return { error: planBlock }
   if (!(await isSessionVerified(caller))) {
     return { error: NextResponse.json({ error: 'Finish signing in (email code and secondary password) first.' }, { status: 403 }) }
   }

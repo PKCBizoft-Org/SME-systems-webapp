@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getCaller, isSessionVerified, type Caller } from '@/lib/serverSecurity'
+import { getCaller, isSessionVerified, type Caller, requireFeature } from '@/lib/serverSecurity'
 
 // Staff side of the Messenger bot (admin or accounting of the business):
 //   GET ?view=needs    chats the bot handed to staff (unknown question, "agent", photo…)
@@ -14,6 +14,8 @@ const LEAD_STATUSES = ['new', 'contacted', 'installed', 'closed']
 async function authorize(request: NextRequest): Promise<{ caller: Caller; tenants: string[] } | { error: NextResponse }> {
   const caller = await getCaller(request)
   if (!caller) return { error: NextResponse.json({ error: 'Your session is invalid or expired.' }, { status: 401 }) }
+  const planBlock = await requireFeature(caller, 'messenger')
+  if (planBlock) return { error: planBlock }
   if (!(await isSessionVerified(caller))) {
     return { error: NextResponse.json({ error: 'Finish signing in (email code and secondary password) first.' }, { status: 403 }) }
   }

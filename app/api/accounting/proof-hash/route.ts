@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import crypto from 'crypto'
-import { getCaller, hasTenantRole, isSessionVerified } from '@/lib/serverSecurity'
+import { getCaller, hasTenantRole, isSessionVerified, tenantHasFeature } from '@/lib/serverSecurity'
 
 // Fills payment_submissions.proof_hash (SHA-256 of the receipt image) for the given
 // pending submissions, so the verification screen can flag re-submitted screenshots.
@@ -38,6 +38,7 @@ export async function POST(request: NextRequest) {
       allowed.set(sub.tenant_id, await hasTenantRole(caller, sub.tenant_id, ['admin', 'accounting']))
     }
     if (!allowed.get(sub.tenant_id)) continue
+    if (!(await tenantHasFeature(sub.tenant_id, 'fraud_guard', caller.admin))) continue
 
     const { data: file, error } = await caller.admin.storage.from('payment-proofs').download(sub.proof_path)
     if (error || !file) continue

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getCaller, isSessionVerified } from '@/lib/serverSecurity'
+import { getCaller, isSessionVerified, requireFeature } from '@/lib/serverSecurity'
 
 // Staff referral rewards (a staff member's code brought in a customer who got installed).
 //   GET  -> rewards of the caller's businesses, unpaid first
@@ -9,6 +9,8 @@ const STAFF = ['admin', 'accounting']
 async function authorize(request: NextRequest) {
   const caller = await getCaller(request)
   if (!caller) return { error: NextResponse.json({ error: 'Your session is invalid or expired.' }, { status: 401 }) }
+  const planBlock = await requireFeature(caller, 'referrals')
+  if (planBlock) return { error: planBlock }
   if (!(await isSessionVerified(caller))) {
     return { error: NextResponse.json({ error: 'Finish signing in (email code and secondary password) first.' }, { status: 403 }) }
   }

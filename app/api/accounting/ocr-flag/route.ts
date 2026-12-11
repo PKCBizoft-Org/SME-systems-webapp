@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getCaller, hasTenantRole, isSessionVerified } from '@/lib/serverSecurity'
+import { getCaller, hasTenantRole, isSessionVerified, tenantHasFeature } from '@/lib/serverSecurity'
 
 // Persists (or clears) an OCR-mismatch signal for a payment submission, so a receipt whose
 // image contradicts what the customer typed also appears in the signals inbox and the daily
@@ -28,6 +28,9 @@ export async function POST(request: NextRequest) {
 
   if (!(await hasTenantRole(caller, sub.tenant_id, ['admin', 'accounting']))) {
     return NextResponse.json({ error: 'Not allowed.' }, { status: 403 })
+  }
+  if (!(await tenantHasFeature(sub.tenant_id, 'fraud_guard', caller.admin))) {
+    return NextResponse.json({ ok: true, skipped: true })
   }
 
   if (mismatch) {

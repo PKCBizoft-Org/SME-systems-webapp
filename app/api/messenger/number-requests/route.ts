@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getCaller, isSessionVerified, type Caller } from '@/lib/serverSecurity'
+import { getCaller, isSessionVerified, type Caller, requireFeature } from '@/lib/serverSecurity'
 import { sendUpdate } from '@/lib/messenger/graph'
 
 // "I changed my number" requests from the Messenger bot. Staff (admin or accounting)
@@ -16,6 +16,8 @@ async function staffTenants(caller: Caller) {
 async function authorize(request: NextRequest) {
   const caller = await getCaller(request)
   if (!caller) return { error: NextResponse.json({ error: 'Your session is invalid or expired.' }, { status: 401 }) }
+  const planBlock = await requireFeature(caller, 'messenger')
+  if (planBlock) return { error: planBlock }
   if (!(await isSessionVerified(caller))) {
     return { error: NextResponse.json({ error: 'Finish signing in (email code and secondary password) first.' }, { status: 403 }) }
   }

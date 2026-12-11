@@ -1,3 +1,4 @@
+import { tenantHasFeature } from "@/lib/serverSecurity";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -200,6 +201,13 @@ export async function POST(
             "Customer not found or you are not authorized to message this customer.",
         },
         { status: 404 }
+      );
+    }
+
+    if (!(await tenantHasFeature(client.tenant_id, "sms"))) {
+      return NextResponse.json(
+        { error: "feature_not_in_plan", feature: "sms" },
+        { status: 403 }
       );
     }
 
