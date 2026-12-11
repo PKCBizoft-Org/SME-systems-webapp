@@ -7,7 +7,9 @@ import { planFromRow, type BusinessPlan } from "../../lib/features";
 
 // The business (tenant) the signed-in person belongs to, e.g. "PKC NetLink", so the
 // staff pages carry that business's name and PKC BIZOFT stays as "Powered by Bizoft".
-// Looked up once per tab (my_business()), cached in sessionStorage.
+// Cached in sessionStorage so pages draw at once, then re-checked with my_business() in the
+// background on every page load and when the tab comes back into focus (at most once a minute),
+// so a plan change by Bizoft shows without signing out or opening a new tab.
 const KEY = "pkc.businessName";
 // Its logo URL ("" = the business has none, so the Bizoft logo shows).
 const LOGO_KEY = "pkc.businessLogo";
@@ -22,6 +24,8 @@ const NO_PLAN: BusinessPlan = { planName: null, features: null, limit: null, cou
 let plan: BusinessPlan | null = null;
 let planRaw: string | null = null;
 let loading = false;
+let lastFetch = 0;
+const REFRESH_MS = 60_000;
 const listeners = new Set<() => void>();
 
 function read(): string | null {
@@ -47,22 +51,29 @@ function readPlan(): BusinessPlan {
 }
 
 function load() {
-  if (loading || (read() && readLogo() !== null && readPlan() !== NO_PLAN)) return;
+  if (loading) return;
+  const cached = Boolean(read() && readLogo() !== null && readPlan() !== NO_PLAN);
+  if (cached && Date.now() - lastFetch < REFRESH_MS) return;
   loading = true;
+  lastFetch = Date.now();
   void (async () => {
     try {
       const { data } = await supabase.rpc("my_business");
       const row = Array.isArray(data) ? data[0] : data;
       const name = String(row?.name || "").trim();
       if (name) {
-        logo = String(row?.logo_url || "").trim();
-        window.sessionStorage.setItem(LOGO_KEY, logo);
-        plan = planFromRow(row);
-        planRaw = JSON.stringify(plan);
-        window.sessionStorage.setItem(PLAN_KEY, planRaw);
+        const nextLogo = String(row?.logo_url || "").trim();
+        const nextPlan = planFromRow(row);
+        const nextRaw = JSON.stringify(nextPlan);
+        const changed = name !== current || nextLogo !== logo || nextRaw !== planRaw;
+        logo = nextLogo;
+        plan = nextPlan;
+        planRaw = nextRaw;
         current = name;
+        window.sessionStorage.setItem(LOGO_KEY, logo);
+        window.sessionStorage.setItem(PLAN_KEY, planRaw);
         window.sessionStorage.setItem(KEY, name);
-        listeners.forEach((fn) => fn());
+        if (changed) listeners.forEach((fn) => fn());
       }
     } finally {
       loading = false;
@@ -70,8 +81,20 @@ function load() {
   })();
 }
 
+let focusHooked = false;
+function hookFocus() {
+  if (focusHooked || typeof window === "undefined") return;
+  focusHooked = true;
+  const onVisible = () => {
+    if (document.visibilityState === "visible" && listeners.size > 0) load();
+  };
+  document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener("focus", onVisible);
+}
+
 function subscribe(fn: () => void) {
   listeners.add(fn);
+  hookFocus();
   load();
   return () => listeners.delete(fn);
 }
@@ -114,6 +137,7 @@ export function clearBusinessName() {
   logo = null;
   plan = null;
   planRaw = null;
+  lastFetch = 0;
   if (typeof window !== "undefined") {
     window.sessionStorage.removeItem(KEY);
     window.sessionStorage.removeItem(LOGO_KEY);

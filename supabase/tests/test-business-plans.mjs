@@ -25,6 +25,7 @@ await applyMigrations(db, [
   '20261211120000_my_business_logo.sql',
   '20261212090000_business_plans.sql',
   '20261212100000_feature_gating.sql',
+  '20261212110000_plan_followups.sql',
 ])
 await seed(db)
 
@@ -265,6 +266,32 @@ await t('reactivating_line_counts_against_limit', async () => {
   await rejects(() => db.query(`update public.clients set installation_status = 'Installed' where customer_name = 'Limit test 1'`), /customer_limit_reached/)
   await db.query(`update public.clients set customer_name = customer_name where customer_name = 'Limit test 2'`)
   await db.query(`update public.business_plans set customer_limit = 150 where key = 'starter'`)
+})
+
+section('Follow-up fixes')
+await t('override_value_must_be_true_or_false', async () => {
+  await rejects(() => as(PA, `select public.platform_set_business_plan($1, 'starter', null, '{"sms":"maybe"}'::jsonb)`, [T]), /true or false/)
+  await rejects(() => as(PA, `select public.platform_plan_change_preview($1, 'starter', '{"sms":"maybe"}'::jsonb)`, [T]), /true or false/)
+})
+
+await t('stored_bad_override_reads_as_off_not_error', async () => {
+  await setPlan('starter', { sms: 'maybe' })
+  eq(await has('sms'), false, 'bad value = off')
+  const f = (await one(`select public.tenant_features($1) f`, [T])).f
+  ok(Array.isArray(f), 'features still listed')
+  await setPlan(null)
+})
+
+await t('anonymous_request_never_feature_gated', async () => {
+  await setPlan('starter')
+  await db.exec(`select set_config('request.jwt.claims', '{"role":"anon"}', false); set role anon;`)
+  try {
+    await db.query(`select set_config('request.path', '/rpc/expansion_planner', false)`)
+    await db.query(`select public.business_lock_pre_request()`)
+  } finally {
+    await db.exec(`reset role; select set_config('request.jwt.claims', '', false);`)
+  }
+  await setPlan(null)
 })
 
 summary()

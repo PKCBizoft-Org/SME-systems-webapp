@@ -290,7 +290,7 @@ export default function PlatformPage() {
         </div>
 
         <PlansEditor
-          usage={businesses.reduce<Record<string, number>>((acc, b) => (b.plan_key ? { ...acc, [b.plan_key]: (acc[b.plan_key] || 0) + 1 } : acc), {})}
+          usage={businesses.reduce<Record<string, string[]>>((acc, b) => (b.plan_key ? { ...acc, [b.plan_key]: [...(acc[b.plan_key] || []), b.name] } : acc), {})}
           onMessage={(kind, text) => setMessage({ kind, text })}
         />
       </div>

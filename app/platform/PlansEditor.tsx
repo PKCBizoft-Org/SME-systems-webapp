@@ -15,7 +15,7 @@ type Draft = { name: string; price: string; limit: string; features: string[] };
 const supabase = createClient();
 const KEYS = Object.keys(FEATURES) as FeatureKey[];
 
-export function PlansEditor({ usage, onMessage }: { usage: Record<string, number>; onMessage: (kind: "ok" | "error", text: string) => void }) {
+export function PlansEditor({ usage, onMessage }: { usage: Record<string, string[]>; onMessage: (kind: "ok" | "error", text: string) => void }) {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -61,7 +61,11 @@ export function PlansEditor({ usage, onMessage }: { usage: Record<string, number
         {plans.map((p) => {
           const d = drafts[p.key];
           if (!d) return null;
-          const n = usage[p.key] || 0;
+          const names = usage[p.key] || [];
+          const n = names.length;
+          const removed = p.features.filter((k) => !d.features.includes(k));
+          const newLimit = d.limit.trim() !== "" ? Number(d.limit) : null;
+          const limitDown = newLimit !== null && (p.customer_limit == null || newLimit < p.customer_limit);
           return (
             <article key={p.key} className={styles.card}>
               <header>
@@ -100,7 +104,12 @@ export function PlansEditor({ usage, onMessage }: { usage: Record<string, number
                 {confirm === p.key ? (
                   <>
                     <span style={{ fontSize: 13 }}>
-                      This changes the plan for {n} business{n === 1 ? "" : "es"} right away. Save?
+                      {n === 0
+                        ? "No business is on this plan yet. Save?"
+                        : `This changes it right away for ${names.join(", ")}.`}
+                      {n > 0 && removed.length > 0 && ` They lose: ${removed.map((k) => FEATURES[k as FeatureKey]?.label ?? k).join(", ")}.`}
+                      {n > 0 && limitDown && ` New customer limit: ${newLimit}.`}
+                      {n > 0 && " Save?"}
                     </span>
                     <button className={styles.ghost} disabled={busy} onClick={() => setConfirm(null)}>
                       No
