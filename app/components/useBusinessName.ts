@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { createClient } from "../../lib/supabaseClient";
+import { planFromRow, type BusinessPlan } from "../../lib/features";
 
 // The business (tenant) the signed-in person belongs to, e.g. "PKC NetLink", so the
 // staff pages carry that business's name and PKC BIZOFT stays as "Powered by Bizoft".
@@ -16,13 +17,7 @@ const supabase = createClient();
 let current: string | null = null;
 let logo: string | null = null;
 
-export type BusinessPlan = {
-  planName: string | null;
-  /** Enabled feature keys; null while not loaded yet. A business with no plan has all of them. */
-  features: string[] | null;
-  limit: number | null;
-  count: number | null;
-};
+export type { BusinessPlan };
 const NO_PLAN: BusinessPlan = { planName: null, features: null, limit: null, count: null };
 let plan: BusinessPlan | null = null;
 let planRaw: string | null = null;
@@ -52,7 +47,7 @@ function readPlan(): BusinessPlan {
 }
 
 function load() {
-  if (loading || (read() && readLogo() !== null && readPlan().features !== null)) return;
+  if (loading || (read() && readLogo() !== null && readPlan() !== NO_PLAN)) return;
   loading = true;
   void (async () => {
     try {
@@ -62,12 +57,7 @@ function load() {
       if (name) {
         logo = String(row?.logo_url || "").trim();
         window.sessionStorage.setItem(LOGO_KEY, logo);
-        plan = {
-          planName: row?.plan_name ?? null,
-          features: Array.isArray(row?.features) ? (row.features as string[]) : [],
-          limit: row?.customer_limit ?? null,
-          count: row?.customer_count ?? null,
-        };
+        plan = planFromRow(row);
         planRaw = JSON.stringify(plan);
         window.sessionStorage.setItem(PLAN_KEY, planRaw);
         current = name;

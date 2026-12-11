@@ -68,6 +68,7 @@ export function BusinessPlan({
         value={plan}
         onChange={(e) => {
           setPlan(e.target.value);
+          setPreview(null);
           const chosen = plans.find((p) => p.key === e.target.value);
           if (chosen) setFee(String(chosen.monthly_price));
         }}
@@ -83,7 +84,13 @@ export function BusinessPlan({
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 4 }}>
         {KEYS.map((k) => (
           <label key={k} style={{ fontSize: 13 }}>
-            <select value={overrides[k]} onChange={(e) => setOverrides({ ...overrides, [k]: e.target.value as Override })}>
+            <select
+              value={overrides[k]}
+              onChange={(e) => {
+                setOverrides({ ...overrides, [k]: e.target.value as Override });
+                setPreview(null);
+              }}
+            >
               <option value="inherit">From plan</option>
               <option value="on">On</option>
               <option value="off">Off</option>
@@ -94,6 +101,9 @@ export function BusinessPlan({
       </div>
       {preview ? (
         <div style={{ marginTop: 10, fontSize: 13 }}>
+          <div>
+            <strong>Fee: {feeValue == null ? "no fee (never billed)" : `₱${feeValue.toLocaleString("en-PH")} a month`}</strong>
+          </div>
           <div>Loses: {label(preview.loses)}</div>
           <div>Gains: {label(preview.gains)}</div>
           <div>

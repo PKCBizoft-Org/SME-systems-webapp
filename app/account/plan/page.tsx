@@ -34,7 +34,7 @@ export default function YourPlanPage() {
     };
   }, [router]);
 
-  if (!roles || !plan.features) {
+  if (!roles) {
     return <PkcLoader label="Opening your plan" steps={["Checking your session", "Reading your plan"]} />;
   }
 
@@ -74,7 +74,7 @@ export default function YourPlanPage() {
           <strong>Features</strong>
           <ul className={styles.features}>
             {keys.map((key) => {
-              const on = plan.features?.includes(key);
+              const on = !plan.features || plan.features.includes(key);
               return (
                 <li key={key} className={on ? undefined : styles.off}>
                   {on ? "✓" : "–"} {FEATURES[key].label}

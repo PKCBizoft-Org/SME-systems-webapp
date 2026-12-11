@@ -59,3 +59,21 @@ export function planErrorText(code: string): string | null {
   for (const [key, text] of TEXTS) if (code.includes(key)) return text
   return null
 }
+
+export type BusinessPlan = {
+  planName: string | null;
+  /** Enabled feature keys; null = not known (treat as everything on). */
+  features: string[] | null;
+  limit: number | null;
+  count: number | null;
+};
+
+/** Reads the plan fields of a my_business() row. An older database without them = everything on. */
+export function planFromRow(row: Record<string, unknown> | null | undefined): BusinessPlan {
+  return {
+    planName: (row?.plan_name as string | null | undefined) ?? null,
+    features: Array.isArray(row?.features) ? (row.features as string[]) : null,
+    limit: (row?.customer_limit as number | null | undefined) ?? null,
+    count: (row?.customer_count as number | null | undefined) ?? null,
+  };
+}
