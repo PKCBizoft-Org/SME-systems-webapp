@@ -250,4 +250,21 @@ await t('every_route_exists', async () => {
   ok(true, 'listed')
 })
 
+section('Security review fixes')
+await t('helpers_not_callable_by_users', async () => {
+  await rejects(() => as(ID.acc, `select public.tenant_customer_count($1)`, [ID.tenant2]), /permission denied/)
+  await rejects(() => as(ID.acc, `select public.tenant_has_feature($1, 'sms')`, [ID.tenant2]), /permission denied/)
+  await rejects(() => as(ID.acc, `select public.tenant_features($1)`, [ID.tenant2]), /permission denied/)
+  await rejects(() => as(ID.acc, `select public.tenant_customer_limit($1)`, [ID.tenant2]), /permission denied/)
+})
+
+await t('reactivating_line_counts_against_limit', async () => {
+  await setPlan('starter')
+  const count = (await one(`select public.tenant_customer_count($1) n`, [T])).n
+  await db.query(`update public.business_plans set customer_limit = $1 where key = 'starter'`, [count])
+  await rejects(() => db.query(`update public.clients set installation_status = 'Installed' where customer_name = 'Limit test 1'`), /customer_limit_reached/)
+  await db.query(`update public.clients set customer_name = customer_name where customer_name = 'Limit test 2'`)
+  await db.query(`update public.business_plans set customer_limit = 150 where key = 'starter'`)
+})
+
 summary()

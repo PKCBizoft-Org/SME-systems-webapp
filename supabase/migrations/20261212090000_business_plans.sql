@@ -77,6 +77,11 @@ begin
      or lower(coalesce(new.installation_status, '')) in ('terminated', 'cancelled', 'rejected') then
     return new;
   end if;
+  -- An update only counts when the line becomes counted (re-activated) or moves to another business.
+  if tg_op = 'UPDATE' and old.tenant_id is not distinct from new.tenant_id
+     and lower(coalesce(old.installation_status, '')) not in ('terminated', 'cancelled', 'rejected') then
+    return new;
+  end if;
   v_limit := public.tenant_customer_limit(new.tenant_id);
   if v_limit is not null and public.tenant_customer_count(new.tenant_id) >= v_limit then
     raise exception 'customer_limit_reached' using errcode = 'P0001', hint = 'upgrade_plan';
@@ -85,7 +90,7 @@ begin
 end;
 $$;
 drop trigger if exists aa_clients_customer_limit on public.clients;
-create trigger aa_clients_customer_limit before insert on public.clients
+create trigger aa_clients_customer_limit before insert or update of installation_status, tenant_id on public.clients
   for each row execute function public.clients_customer_limit();
 
 -- my_business(): same as 20261211120000 plus plan, enabled features, and (staff only) customers used / limit.
@@ -213,3 +218,9 @@ grant execute on function public.platform_plans(), public.platform_save_plan(tex
   public.platform_set_business_plan(uuid, text, numeric, jsonb), public.platform_plan_change_preview(uuid, text, jsonb),
   public.platform_businesses() to authenticated;
 revoke execute on function public.clients_customer_limit() from public, anon, authenticated;
+
+-- Plan helpers take any business id, so only the server (and definer functions) may call them.
+revoke execute on function public.tenant_has_feature(uuid, text), public.tenant_features(uuid),
+  public.tenant_customer_count(uuid), public.tenant_customer_limit(uuid) from public, anon, authenticated;
+grant execute on function public.tenant_has_feature(uuid, text), public.tenant_features(uuid),
+  public.tenant_customer_count(uuid), public.tenant_customer_limit(uuid) to service_role;
