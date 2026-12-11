@@ -1,5 +1,6 @@
 "use client";
 
+import { planErrorText } from "@/lib/features";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -291,7 +292,7 @@ export default function ReportsPage() {
           .gte("expense_date", start)
           .lt("expense_date", end)
           .order("expense_date");
-        if (e) throw new Error(e.message);
+        if (e) throw new Error(planErrorText(e.message) ?? e.message);
         downloadCsv(`expenses-${month}.csv`, [
           ["Date", "Category", "What for", "Paid from", "Amount", "Removed", "Why removed"],
           ...((data || []) as { expense_date: string; category: string; description: string; paid_from: string; amount: number; voided_at: string | null; void_reason: string | null }[]).map((x) => [

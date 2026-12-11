@@ -10,9 +10,22 @@ import { createClient } from "../../lib/supabaseClient";
 const KEY = "pkc.businessName";
 // Its logo URL ("" = the business has none, so the Bizoft logo shows).
 const LOGO_KEY = "pkc.businessLogo";
+// Its Bizoft plan: name, enabled features, and (staff only) customers used / limit. JSON.
+const PLAN_KEY = "pkc.businessPlan";
 const supabase = createClient();
 let current: string | null = null;
 let logo: string | null = null;
+
+export type BusinessPlan = {
+  planName: string | null;
+  /** Enabled feature keys; null while not loaded yet. A business with no plan has all of them. */
+  features: string[] | null;
+  limit: number | null;
+  count: number | null;
+};
+const NO_PLAN: BusinessPlan = { planName: null, features: null, limit: null, count: null };
+let plan: BusinessPlan | null = null;
+let planRaw: string | null = null;
 let loading = false;
 const listeners = new Set<() => void>();
 
@@ -26,8 +39,20 @@ function readLogo(): string | null {
   return logo;
 }
 
+function readPlan(): BusinessPlan {
+  if (plan === null && typeof window !== "undefined") {
+    planRaw = window.sessionStorage.getItem(PLAN_KEY);
+    try {
+      plan = planRaw ? (JSON.parse(planRaw) as BusinessPlan) : null;
+    } catch {
+      plan = null;
+    }
+  }
+  return plan ?? NO_PLAN;
+}
+
 function load() {
-  if (loading || (read() && readLogo() !== null)) return;
+  if (loading || (read() && readLogo() !== null && readPlan().features !== null)) return;
   loading = true;
   void (async () => {
     try {
@@ -37,6 +62,14 @@ function load() {
       if (name) {
         logo = String(row?.logo_url || "").trim();
         window.sessionStorage.setItem(LOGO_KEY, logo);
+        plan = {
+          planName: row?.plan_name ?? null,
+          features: Array.isArray(row?.features) ? (row.features as string[]) : [],
+          limit: row?.customer_limit ?? null,
+          count: row?.customer_count ?? null,
+        };
+        planRaw = JSON.stringify(plan);
+        window.sessionStorage.setItem(PLAN_KEY, planRaw);
         current = name;
         window.sessionStorage.setItem(KEY, name);
         listeners.forEach((fn) => fn());
@@ -80,12 +113,20 @@ export function useBusinessLogo(): string | null {
   return value ? value : null;
 }
 
+/** The business's Bizoft plan (features null until loaded). */
+export function useBusinessPlan(): BusinessPlan {
+  return useSyncExternalStore(subscribe, readPlan, () => NO_PLAN);
+}
+
 // Call on sign-out, so the next person on this browser sees their own business.
 export function clearBusinessName() {
   current = null;
   logo = null;
+  plan = null;
+  planRaw = null;
   if (typeof window !== "undefined") {
     window.sessionStorage.removeItem(KEY);
     window.sessionStorage.removeItem(LOGO_KEY);
+    window.sessionStorage.removeItem(PLAN_KEY);
   }
 }

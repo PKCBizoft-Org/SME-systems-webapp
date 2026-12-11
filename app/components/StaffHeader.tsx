@@ -10,6 +10,7 @@ import { PendingPaymentsBadge } from "./PendingPaymentsBadge";
 import { PendingWithdrawalsBadge } from "./PendingWithdrawalsBadge";
 import { StaffGuard } from "./StaffGuard";
 import { BusinessLockGate } from "./BusinessLockGate";
+import { PlanGate, PlanPill } from "./PlanGate";
 import { GlobalSearch } from "./GlobalSearch";
 import { YesNoDialog } from "./YesNoDialog";
 import { clearBusinessName, useBusinessLogo, useBusinessName } from "./useBusinessName";
@@ -129,6 +130,7 @@ const GROUPS: { key: GroupKey; label: string; roles: string[]; badge?: Item["bad
     roles: ["admin"],
     items: [
       { label: "Users", href: "/users" },
+      { label: "Your plan", href: "/account/plan", adminOnly: true },
       { label: "Permissions", href: "/insights/permissions", permission: "users" },
       { label: "Bizoft businesses", href: "/platform", platformOnly: true },
     ],
@@ -278,6 +280,7 @@ export function StaffHeader({ current, roles }: { current: StaffSection; roles: 
     <>
       <StaffGuard />
       <BusinessLockGate />
+      <PlanGate roles={roles} />
       {/* soft ambient light behind every staff page */}
       <div className={styles.aurora} aria-hidden="true" />
       <header className={styles.bar}>
@@ -355,6 +358,7 @@ export function StaffHeader({ current, roles }: { current: StaffSection; roles: 
               aria-current={item.href === activeHref ? "page" : undefined}
             >
               {item.label}
+              <PlanPill href={item.href} />
               <Badge kind={item.badge} />
             </Link>
           ))}
