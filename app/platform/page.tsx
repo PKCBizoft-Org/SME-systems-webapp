@@ -7,6 +7,8 @@ import { formatDate, formatPeso } from "@/lib/format";
 import { StaffHeader } from "../components/StaffHeader";
 import { PkcLoader } from "../components/PkcLoader";
 import { YesNoDialog } from "../components/YesNoDialog";
+import { PlansEditor } from "./PlansEditor";
+import { BusinessPlan } from "./BusinessPlan";
 import styles from "../accounting/verification/verification.module.css";
 
 // Bizoft staff only (platform_admins): Bizoft bills each business a flat monthly fee.
@@ -23,6 +25,10 @@ type Business = {
   logo_url: string | null;
   locked_manual: boolean;
   fee_starts: string | null;
+  plan_key: string | null;
+  feature_overrides: Record<string, boolean> | null;
+  customer_count: number;
+  customer_limit: number | null;
 };
 type Bill = { id: string; period: string; amount: number; due_date: string; grace_until: string; paid_amount: number; status: string };
 type Payment = { id: string; amount: number; method: string; reference: string | null; paid_at: string };
@@ -210,7 +216,7 @@ export default function PlatformPage() {
           <div>
             <h1>Bizoft businesses</h1>
             <p>
-              Bizoft bills each business a flat monthly fee. A bill is made on the business&apos;s bill day; after the due date
+              Bizoft bills each business a monthly fee for its plan (Starter, Pro or Business). A bill is made on the business&apos;s bill day; after the due date
               and the grace period, that business&apos;s staff are locked out until it is paid. Their customers keep working.
               Only Bizoft staff see this page.
             </p>
@@ -254,6 +260,17 @@ export default function PlatformPage() {
                     <dd>{b.next_due ? formatDate(b.next_due) : "—"}</dd>
                   </div>
                   <div>
+                    <dt>Plan</dt>
+                    <dd>{b.plan_key ? b.plan_key[0].toUpperCase() + b.plan_key.slice(1) : "Legacy (everything)"}</dd>
+                  </div>
+                  <div>
+                    <dt>Customers</dt>
+                    <dd>
+                      {b.customer_count}
+                      {b.customer_limit != null ? ` of ${b.customer_limit}` : ""}
+                    </dd>
+                  </div>
+                  <div>
                     <dt>First bill</dt>
                     <dd>{b.fee_starts ? formatDate(b.fee_starts) : "—"}</dd>
                   </div>
@@ -271,6 +288,11 @@ export default function PlatformPage() {
           })}
           {businesses.length === 0 && <div className={styles.empty}>No businesses yet.</div>}
         </div>
+
+        <PlansEditor
+          usage={businesses.reduce<Record<string, number>>((acc, b) => (b.plan_key ? { ...acc, [b.plan_key]: (acc[b.plan_key] || 0) + 1 } : acc), {})}
+          onMessage={(kind, text) => setMessage({ kind, text })}
+        />
       </div>
 
       {open && (
@@ -279,6 +301,16 @@ export default function PlatformPage() {
             <h2>{open.name}</h2>
             <label style={field}>Monthly fee in pesos (empty = no fee, never billed)</label>
             <input className={styles.noteBox} value={settings.fee} inputMode="decimal" onChange={(e) => setSettings({ ...settings, fee: e.target.value })} />
+            <BusinessPlan
+              key={open.id}
+              business={open}
+              fee={settings.fee}
+              setFee={(fee) => setSettings((s) => ({ ...s, fee }))}
+              onSaved={(kind, text) => {
+                setMessage({ kind, text });
+                if (kind === "ok") void loadList();
+              }}
+            />
             <label style={field}>Bill day of the month (1–28)</label>
             <input className={styles.noteBox} value={settings.billDay} inputMode="numeric" onChange={(e) => setSettings({ ...settings, billDay: e.target.value })} />
             <label style={field}>Days until due</label>
