@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
     .limit(5000)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  const { data: staff } = await db.from('tenant_users').select('user_id, role').eq('tenant_id', tenantId).in('role', ['technician', 'collector', 'inventory', 'accounting', 'admin'])
+  const { data: staff } = await db.from('tenant_users').select('user_id, role').eq('tenant_id', tenantId).in('role', ['technician', 'collector', 'inventory', 'stockman', 'accounting', 'admin'])
   const ids = (staff || []).map((s) => s.user_id)
   const { data: profiles } = ids.length
     ? await db.from('user_profiles').select('user_id, full_name, employee_number').in('user_id', ids)

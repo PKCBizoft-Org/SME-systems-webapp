@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../../lib/supabaseClient";
 import { formatDate, formatPeso } from "@/lib/format";
+import { recordDelete } from "@/lib/recordDelete";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "../verification/verification.module.css";
@@ -233,6 +234,19 @@ export default function RemittancesPage() {
                     <p className={styles.reason}>
                       <strong>Note:</strong> {r.note}
                     </p>
+                  )}
+                  {staffRoles.includes("admin") && (
+                    <div className={styles.actions}>
+                      <button
+                        className={styles.ghost}
+                        title="Delete a test or wrong remittance. Its cash goes back to not remitted."
+                        onClick={() =>
+                          void recordDelete({ table: "collector_remittances", id: r.id, what: `this remittance (${formatPeso(r.amount)})`, isAdmin: true }).then((ok) => ok && void load())
+                        }
+                      >
+                        Delete
+                      </button>
+                    </div>
                   )}
                   {r.status === "submitted" && (
                     <div className={styles.actions}>

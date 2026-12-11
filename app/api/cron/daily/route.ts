@@ -213,6 +213,27 @@ export async function GET(request: NextRequest) {
     )
   }
 
+  // Deletes from the last day (PKC 2026-12-11): admins see every one, with who and why.
+  {
+    const since = new Date(Date.now() - 86_400_000).toISOString()
+    const { data: deleted } = await admin
+      .from('deleted_records')
+      .select('label, reason, note, deleted_by_email, deleted_by_role')
+      .gte('deleted_at', since)
+      .order('deleted_at', { ascending: true })
+      .limit(30)
+    if (deleted && deleted.length > 0) {
+      const why: Record<string, string> = { test: 'test data', mistake: 'staff mistake', duplicate: 'duplicate', other: 'other' }
+      problems.push(
+        `Deleted in the last day (${deleted.length}${deleted.length === 30 ? '+' : ''}): ` +
+          deleted
+            .map((d) => `${d.label} — by ${d.deleted_by_email} (${d.deleted_by_role}), ${why[d.reason] || d.reason}${d.note ? ': ' + d.note : ''}`)
+            .join('; ') +
+          '. See Accounting > Deleted items to restore one.',
+      )
+    }
+  }
+
   // Every morning: one designed email with yesterday's numbers and anything that
   // needs a human (the health-check problems above are listed first).
   let alerted = false

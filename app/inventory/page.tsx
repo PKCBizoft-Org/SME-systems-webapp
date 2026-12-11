@@ -129,6 +129,8 @@ const MOVEMENT_LABEL: Record<MovementType, { label: string; icon: string; tone: 
 
 const ADMIN_MOVES: MovementType[] = ['stock_in', 'installation_use', 'return', 'damaged', 'stock_out', 'adjustment']
 const TECH_MOVES: MovementType[] = ['installation_use', 'return']
+// Stockman (warehouse): receive, release, returns and damaged; no adjustments (DB enforces too).
+const STOCK_MOVES: MovementType[] = ['stock_in', 'stock_out', 'return', 'damaged']
 
 const categoryInfo = (value: string) =>
   CATEGORIES.find((c) => c.value === value) ?? CATEGORIES[CATEGORIES.length - 1]
@@ -191,7 +193,9 @@ export default function InventoryPage() {
   const [notice, setNotice] = useState('')
 
   const [email, setEmail] = useState('')
+  // isAdmin = can manage the catalog (admin or inventory staff); isStockman = warehouse only.
   const [isAdmin, setIsAdmin] = useState(false)
+  const [isStockman, setIsStockman] = useState(false)
   const [isTenantAdmin, setIsTenantAdmin] = useState(false)
   const [staffRoles, setStaffRoles] = useState<string[]>([])
   const [tenantId, setTenantId] = useState('')
@@ -234,18 +238,20 @@ export default function InventoryPage() {
 
         if (membershipError) throw new Error(`Unable to load tenant access: ${membershipError.message}`)
 
-        // Only admin and inventory staff may use this page (enforced by RLS too).
-        const allowed = (memberships || []).filter((m) => m.role === 'admin' || m.role === 'inventory')
+        // Only admin, inventory staff and stockmen may use this page (enforced by RLS too).
+        const allowed = (memberships || []).filter((m) => m.role === 'admin' || m.role === 'inventory' || m.role === 'stockman')
         const tenantIds = Array.from(
           new Set(allowed.map((m) => m.tenant_id).filter((id): id is string => Boolean(id))),
         )
 
         if (tenantIds.length === 0) {
-          setError('Inventory is only available to admin and inventory staff accounts.')
+          setError('Inventory is only available to admin, inventory staff and stockman accounts.')
           return
         }
 
-        setIsAdmin(true)
+        const manager = allowed.some((m) => m.role === 'admin' || m.role === 'inventory')
+        setIsAdmin(manager)
+        setIsStockman(!manager)
         setIsTenantAdmin(allowed.some((m) => m.role === 'admin'))
         setStaffRoles(allowed.map((m) => m.role))
         setTenantId(allowed.find((m) => m.role === 'admin')?.tenant_id || tenantIds[0])
@@ -362,7 +368,7 @@ export default function InventoryPage() {
   }, [items, search, category, lowOnly, location, showArchived])
 
   function exportCsv() {
-    const header = ['SKU', 'Barcode', 'Name', 'Category', 'Unit', 'On hand', 'Reorder level', 'Unit cost', 'Location']
+    const header = ['SKU', 'Barcode', 'Name', 'Category', 'Unit', 'On hand', 'Reorder level', ...(isAdmin ? ['Unit cost'] : []), 'Location']
     const rows = visibleItems.map((item) => [
       item.sku || '',
       item.barcode || '',
@@ -371,7 +377,7 @@ export default function InventoryPage() {
       item.unit,
       item.quantity_on_hand,
       item.reorder_level,
-      item.unit_cost ?? '',
+      ...(isAdmin ? [item.unit_cost ?? ''] : []),
       item.location || '',
     ])
     const csv = [header, ...rows]
@@ -412,7 +418,7 @@ export default function InventoryPage() {
     load(true)
   }
 
-  const allowedMoves = isAdmin ? ADMIN_MOVES : TECH_MOVES
+  const allowedMoves = isAdmin ? ADMIN_MOVES : isStockman ? STOCK_MOVES : TECH_MOVES
 
   // -------------------------------------------------------------------------
   // Render
@@ -456,10 +462,10 @@ export default function InventoryPage() {
                 <button
                   type="button"
                   className={styles.btn}
-                  onClick={() => setModal({ kind: 'move', item: null, type: isAdmin ? 'stock_in' : 'installation_use' })}
+                  onClick={() => setModal({ kind: 'move', item: null, type: isAdmin || isStockman ? 'stock_in' : 'installation_use' })}
                   disabled={activeItems.length === 0}
                 >
-                  {isAdmin ? '± Record movement' : '🔧 Log materials used'}
+                  {isAdmin || isStockman ? '± Record movement' : '🔧 Log materials used'}
                 </button>
                 {isAdmin && (
                   <button type="button" className={styles.btn} onClick={() => setModal({ kind: 'bulk' })}>
@@ -538,13 +544,13 @@ export default function InventoryPage() {
                 tone="var(--bad)"
                 delay={140}
               />
-              <Stat
+              {isAdmin && <Stat
                 label="Stock value"
                 value={loading ? '—' : money(stats.value)}
                 hint="on hand × unit cost"
                 tone="var(--good)"
                 delay={210}
-              />
+              />}
             </section>
 
             <div className={styles.toolbar}>

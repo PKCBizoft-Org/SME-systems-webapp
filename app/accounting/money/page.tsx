@@ -5,13 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../../lib/supabaseClient";
 import { formatDate, formatPeso } from "@/lib/format";
+import { recordDelete } from "@/lib/recordDelete";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "../reports/reports.module.css";
 
 type Tab = "cash" | "expenses" | "profit";
 
-type CashEntry = { type: string; on: string; at: string; change: number; text: string };
+type CashEntry = { type: string; on: string; at: string; change: number; text: string; id?: string };
 type Cash = { cash_in: number; cash_spent: number; movements: number; balance: number; entries: CashEntry[] };
 
 const PROOF_BUCKET = "expense-proofs";
@@ -265,6 +266,14 @@ export default function MoneyPage() {
     window.open(data.signedUrl, "_blank", "noopener");
   }
 
+  // Delete with history: out of every list and total, a copy stays on Deleted items.
+  async function deleteRecord(table: "expenses" | "cash_movements", id: string, what: string) {
+    const done = await recordDelete({ table, id, what, isAdmin: roles.includes("admin") });
+    if (!done) return;
+    void loadExpenses();
+    void loadCash();
+  }
+
   async function removeExpense(expense: Expense) {
     const reason = window.prompt(`Remove "${expense.description}" (${formatPeso(expense.amount)})? Say why:`);
     if (!reason || !reason.trim()) return;
@@ -379,6 +388,7 @@ export default function MoneyPage() {
                         <th>What</th>
                         <th>Details</th>
                         <th className={styles.right}>Cash</th>
+                        <th />
                       </tr>
                     </thead>
                     <tbody>
@@ -390,6 +400,13 @@ export default function MoneyPage() {
                           <td className={`${styles.right} ${Number(entry.change) < 0 ? styles.bad : styles.good}`}>
                             {Number(entry.change) > 0 ? "+" : ""}
                             {formatPeso(entry.change)}
+                          </td>
+                          <td className={styles.right}>
+                            {entry.id && (
+                              <button className={styles.btn} onClick={() => void deleteRecord("cash_movements", entry.id!, "this cash entry")}>
+                                Delete
+                              </button>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -495,7 +512,10 @@ export default function MoneyPage() {
                               <button className={styles.btn} disabled={busy} onClick={() => void removeExpense(x)}>
                                 Remove
                               </button>
-                            )}
+                            )}{" "}
+                            <button className={styles.btn} disabled={busy} onClick={() => void deleteRecord("expenses", x.id, "this expense")}>
+                              Delete
+                            </button>
                           </td>
                         </tr>
                       ))}

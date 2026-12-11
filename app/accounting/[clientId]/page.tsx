@@ -12,7 +12,7 @@ import { StaffMotion } from "../../components/StaffMotion";
 import { PkcLoader } from "../../components/PkcLoader";
 import { useBusinessName } from "@/app/components/useBusinessName";
 import { openDoc } from "@/lib/openDoc";
-import { adminDelete } from "@/lib/adminDelete";
+import { recordDelete } from "@/lib/recordDelete";
 
 type Client = {
   id: string;
@@ -1225,20 +1225,15 @@ export default function AccountingCustomerPage() {
                               {" "}
                               <button
                                 className="row-action"
-                                title="Delete a wrong bill (admin password). A bill with a payment cannot be deleted; waive it instead."
+                                title="Delete a wrong bill (admin only). A bill with a payment cannot be deleted; waive it instead. If a monthly bill's month is still unbilled afterwards, the nightly billing makes a corrected bill again."
                                 onClick={() =>
-                                  void adminDelete({
-                                    kind: "bill",
+                                  void recordDelete({
+                                    table: "billing",
                                     id: bill.id,
-                                    title: `Delete bill ${bill.bill_id || ""}?`,
-                                    message:
-                                      `${bill.bill_type || "Monthly"} bill of ${formatPeso(amount)} will be deleted for good and noted in Activity. ` +
-                                      ((bill.bill_type || "Monthly") === "Monthly"
-                                        ? "If this month is still unbilled afterwards, the nightly billing makes a corrected bill again. To cancel a month instead, waive it."
-                                        : ""),
-                                    confirmLabel: "Delete bill",
-                                  }).then((r) => {
-                                    if (r?.ok) {
+                                    what: `bill ${bill.bill_id || ""} (${formatPeso(amount)})`,
+                                    isAdmin: staffRoles.includes("admin"),
+                                  }).then((ok) => {
+                                    if (ok) {
                                       setBilling((prev) => prev.filter((b) => b.id !== bill.id));
                                       setFlash(`Bill ${bill.bill_id || ""} deleted.`);
                                     }
@@ -1298,6 +1293,7 @@ export default function AccountingCustomerPage() {
                     <th>Method</th>
                     <th>Billing ID</th>
                     <th className="right">Amount</th>
+                    <th />
                   </tr>
                 </thead>
                 <tbody>
@@ -1328,11 +1324,32 @@ export default function AccountingCustomerPage() {
                       <td className="right payment-amount">
                         {formatPeso(Number(payment.amount_paid || 0))}
                       </td>
+                      <td className="right">
+                        <button
+                          className="row-action"
+                          title="Delete a wrong payment. The bill goes back to unpaid. Admins can delete any; staff only their own from the last day without a receipt number."
+                          onClick={() =>
+                            void recordDelete({
+                              table: "payments",
+                              id: payment.id,
+                              what: `payment of ${formatPeso(Number(payment.amount_paid || 0))}`,
+                              isAdmin: staffRoles.includes("admin"),
+                            }).then((ok) => {
+                              if (ok) {
+                                setFlash("Payment deleted. The bill's balance is back.");
+                                void loadAccount(true);
+                              }
+                            })
+                          }
+                        >
+                          Delete
+                        </button>
+                      </td>
                     </tr>
                   ))}
                   {filteredPayments.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="empty">
+                      <td colSpan={7} className="empty">
                         No payment records found.
                       </td>
                     </tr>

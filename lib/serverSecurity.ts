@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server'
 import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
 import type { FeatureKey } from '@/lib/features'
 
-const STAFF_ROLES = ['admin', 'technician', 'accounting', 'inventory', 'collector']
+const STAFF_ROLES = ['admin', 'technician', 'accounting', 'inventory', 'stockman', 'collector']
 
 export type Caller = {
   user: User

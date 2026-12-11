@@ -8,7 +8,7 @@ export async function homeForUser(supabase: SupabaseClient, userId: string): Pro
 
   if (roles.includes('admin')) return '/clients'
   if (roles.includes('accounting')) return '/accounting'
-  if (roles.includes('inventory')) return '/inventory'
+  if (roles.includes('inventory') || roles.includes('stockman')) return '/inventory'
   if (roles.includes('technician')) return '/clients'
   // Collectors work in the app, like customers.
   // No staff role: a customer account. Customers use the app, so send them to /welcome.

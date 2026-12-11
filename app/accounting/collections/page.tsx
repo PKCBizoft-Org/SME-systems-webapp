@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../../lib/supabaseClient";
 import { formatDate, formatPeso } from "@/lib/format";
+import { recordDelete } from "@/lib/recordDelete";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "../verification/verification.module.css";
@@ -295,7 +296,17 @@ export default function CollectionsPage() {
                 </dt>
                 <dd className={v.outcome === "no_answer" ? undefined : styles.bad}>
                   {OUTCOME[v.outcome]}
-                  {v.note ? <em> — {v.note}</em> : null}
+                  {v.note ? <em> — {v.note}</em> : null}{" "}
+                  <button
+                    style={{ background: "transparent", border: "1px solid rgba(120,220,235,.25)", color: "#cfe8ec", borderRadius: 6, padding: "2px 8px", cursor: "pointer", fontSize: 12 }}
+                    onClick={() =>
+                      void recordDelete({ table: "collection_visits", id: v.id, what: "this visit", isAdmin: roles.includes("admin") }).then(
+                        (ok) => ok && setVisits((prev) => prev.filter((x) => x.id !== v.id)),
+                      )
+                    }
+                  >
+                    Delete
+                  </button>
                 </dd>
               </div>
             ))}

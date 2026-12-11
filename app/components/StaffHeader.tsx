@@ -46,6 +46,8 @@ type Item = {
   /** Hidden unless my_permissions() includes it. The pages check again on their own. */
   permission?: string;
   adminOnly?: boolean;
+  /** Hidden from people whose only staff roles are these (e.g. Stockman). */
+  notFor?: string[];
   /** Bizoft staff only (platform_admins). */
   platformOnly?: boolean;
   badge?: "payments" | "ratings" | "withdrawals";
@@ -83,11 +85,11 @@ const GROUPS: { key: GroupKey; label: string; roles: string[]; badge?: Item["bad
   {
     key: "inventory",
     label: "Inventory",
-    roles: ["admin", "inventory"],
+    roles: ["admin", "inventory", "stockman"],
     items: [
       { label: "Inventory", href: "/inventory" },
-      { label: "Job materials", href: "/insights/job-materials", permission: "inventory" },
-      { label: "Stock audit", href: "/insights/stock-audit", permission: "inventory" },
+      { label: "Job materials", href: "/insights/job-materials", permission: "inventory", notFor: ["stockman"] },
+      { label: "Stock audit", href: "/insights/stock-audit", permission: "inventory", notFor: ["stockman"] },
     ],
   },
   {
@@ -110,6 +112,7 @@ const GROUPS: { key: GroupKey; label: string; roles: string[]; badge?: Item["bad
       { label: "Plans & prices", href: "/accounting/plans" },
       { label: "Reports", href: "/accounting/reports" },
       { label: "Billing audit", href: "/accounting/audit", adminOnly: true },
+      { label: "Deleted items", href: "/accounting/deleted" },
     ],
   },
   {
@@ -257,7 +260,9 @@ export function StaffHeader({ current, roles }: { current: StaffSection; roles: 
       items: group.items.filter(
         (item) =>
           (!item.platformOnly || isPlatform) &&
-          (!item.adminOnly || isAdmin) && (!item.permission || isAdmin || (perms?.includes(item.permission) ?? false)),
+          (!item.adminOnly || isAdmin) &&
+          (!item.notFor || roles.some((role) => !item.notFor!.includes(role) && role !== "customer")) &&
+          (!item.permission || isAdmin || (perms?.includes(item.permission) ?? false)),
       ),
     }))
     .filter((group) => group.items.length > 0);

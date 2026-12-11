@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "../../../lib/supabaseClient";
 import { formatDate, formatPeso } from "@/lib/format";
 import { planLabel, usePlanCatalog } from "@/lib/plans";
+import { recordDelete } from "@/lib/recordDelete";
 import { StaffHeader } from "../../components/StaffHeader";
 import { notifyBadgesChanged } from "../../components/LiveBadge";
 import { PkcLoader } from "../../components/PkcLoader";
@@ -1010,6 +1011,19 @@ export default function PaymentVerificationPage() {
                   )}
 
                   <div className={styles.actions}>
+                    {bucket !== "verified" && (
+                      <button
+                        className={styles.ghost}
+                        title="Delete a test or wrong entry. Staff can delete only their own cash entries from the last day; remitted cash is admin only."
+                        onClick={() =>
+                          void recordDelete({ table: "payment_submissions", id: s.id, what: `this payment proof (${formatPeso(Number(s.amount_claimed || 0))})`, isAdmin: staffRoles.includes("admin") }).then(
+                            (ok) => ok && void load(true),
+                          )
+                        }
+                      >
+                        Delete
+                      </button>
+                    )}
                     <button className={styles.ghost} onClick={() => void viewProof(s)}>
                       {proofFor === s.id ? "Hide receipt" : "View receipt"}
                     </button>

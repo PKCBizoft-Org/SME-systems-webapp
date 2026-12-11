@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "../../../lib/supabaseClient";
 import { formatDate, formatPeso } from "@/lib/format";
+import { recordDelete } from "@/lib/recordDelete";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "../verification/verification.module.css";
@@ -204,6 +205,18 @@ export default function StaffReferralsPage() {
                     </div>
                   )}
                 </dl>
+                {staffRoles.includes("admin") && (
+                  <div className={styles.actions}>
+                    <button
+                      className={styles.ghost}
+                      onClick={() =>
+                        void recordDelete({ table: "staff_referral_rewards", id: r.id, what: `this reward (${formatPeso(r.amount)})`, isAdmin: true }).then((ok) => ok && void load())
+                      }
+                    >
+                      Delete
+                    </button>
+                  </div>
+                )}
                 {r.status === "Eligible" && (
                   <div className={styles.actions}>
                     <button className={styles.verify} disabled={busyId === r.id} onClick={() => void pay(r)}>

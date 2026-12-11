@@ -13,7 +13,7 @@ import {
   tempPasswordMetadata,
 } from "@/lib/userAdmin";
 
-type TenantRole = "admin" | "technician" | "customer" | "accounting" | "inventory" | "collector";
+type TenantRole = "admin" | "technician" | "customer" | "accounting" | "inventory" | "stockman" | "collector";
 
 const ALLOWED_ROLES: TenantRole[] = [
   "admin",
@@ -21,6 +21,7 @@ const ALLOWED_ROLES: TenantRole[] = [
   "customer",
   "accounting",
   "inventory",
+  "stockman",
   "collector",
 ];
 
@@ -75,7 +76,7 @@ export async function POST(request: NextRequest) {
       return bad("A valid email address is required.");
     }
     if (!ALLOWED_ROLES.includes(role as TenantRole)) {
-      return bad("Role must be admin, technician, accounting, inventory, or customer.");
+      return bad("Role must be admin, technician, accounting, inventory, stockman, collector, or customer.");
     }
 
     // ---- existing account / look-alike check -------------------------------

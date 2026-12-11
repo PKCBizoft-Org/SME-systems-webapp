@@ -11,7 +11,7 @@ import { adminDelete } from '@/lib/adminDelete'
 import { EMPTY_LOCATION, LocationFields, LocationValue } from '../components/LocationFields'
 
 
-type TenantRole = 'admin' | 'technician' | 'customer' | 'accounting' | 'inventory' | 'collector'
+type TenantRole = 'admin' | 'technician' | 'customer' | 'accounting' | 'inventory' | 'stockman' | 'collector'
 
 type UserRow = {
   id: string
@@ -41,6 +41,7 @@ const ROLE_ACCESS: Record<TenantRole, string> = {
   technician: 'Sees and accepts installation/repair jobs, updates client locations and installation status, uses materials.',
   accounting: 'Verifies payments, bills and receipts, and processes referral withdrawals.',
   inventory: 'Manages inventory items, kits and stock movements.',
+  stockman: 'Warehouse: sees stock, receives deliveries (with photos), releases to technicians and trucks, records returns and damaged items. Cannot add or edit items, kits or costs, run stock audits or record adjustments.',
   collector: 'Takes cash house to house in the mobile app: finds the customer, photographs the signed receipt and sends it. Accounting checks every one; collectors cannot edit or approve anything.',
   customer: 'Own account only, through the customer portal / mobile app.',
 }
@@ -72,6 +73,7 @@ const ROLE_OPTIONS: { value: TenantRole; label: string }[] = [
   { value: 'technician', label: 'Technician' },
   { value: 'accounting', label: 'Accounting' },
   { value: 'inventory', label: 'Inventory' },
+  { value: 'stockman', label: 'Stockman (warehouse: receive and release stock)' },
   { value: 'collector', label: 'Collector (takes cash house to house, uses the app)' },
   { value: 'customer', label: 'Customer' },
 ]
@@ -1141,6 +1143,11 @@ const styles = `
     border: 1px solid rgba(48,224,139,0.22);
   }
 
+  .roleTag-stockman {
+    color: #ffd9a0;
+    background: rgba(255,180,60,0.06);
+    border: 1px solid rgba(255,180,60,0.2);
+  }
   .roleTag-inventory {
     color: #ffcf7a;
     background: rgba(255,180,60,0.1);
