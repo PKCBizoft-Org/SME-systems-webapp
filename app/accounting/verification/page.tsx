@@ -50,6 +50,9 @@ type Submission = {
   /** The technician's photo of the money handed in ("Remit"), shown next to the customer's receipt. */
   remit_proof_path?: string | null;
   remit_at?: string | null;
+  /** Collected cash: approved by accounting (step 1), then verified after the collector remits it (step 2). */
+  approved_at?: string | null;
+  remittance_id?: string | null;
 };
 
 /** Cash installation-fee payments need a remit photo before they can be verified. */
@@ -473,6 +476,39 @@ export default function PaymentVerificationPage() {
   async function authHeader() {
     const { data } = await supabase.auth.getSession();
     return data.session ? { Authorization: `Bearer ${data.session.access_token}` } : null;
+  }
+
+  // Collected cash, step 1: approve the details. The bill is paid only at "Verify payment",
+  // which unlocks after the collector remits the cash.
+  async function approveCollected(submission: Submission) {
+    if (busyId) return;
+    setMessage(null);
+    const headers = await authHeader();
+    if (!headers) {
+      setMessage({ kind: "error", text: "Your session expired. Please sign in again." });
+      return;
+    }
+    setBusyId(submission.id);
+    try {
+      const response = await fetch("/api/accounting/approve-payment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({ submissionId: submission.id }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result?.error || "Approval failed.");
+      setMessage({
+        kind: "ok",
+        text: result?.result?.remitted
+          ? "Approved. The collector already remitted this cash, so you can verify it now."
+          : "Approved. Verify it after the collector remits the cash (Remit in the app). The bill is not paid yet.",
+      });
+    } catch (error) {
+      setMessage({ kind: "error", text: error instanceof Error ? error.message : "Approval failed." });
+    } finally {
+      setBusyId(null);
+      void load(true);
+    }
   }
 
   // Approving goes through the server, which also asks for the secondary
@@ -999,6 +1035,12 @@ export default function PaymentVerificationPage() {
                   {bucket === "pending" && needsRemit(s, bills) && !s.remit_proof_path && (
                     <p className={styles.reason}>Cash installation fee: waiting for the technician to finish the job, hand in the cash, and press Remit in the app with a photo of it.</p>
                   )}
+                  {bucket === "pending" && s.collected_by && !s.approved_at && (
+                    <p className={styles.reason}>Collected cash: approve the details first. The bill is paid only when you verify it after the collector remits the cash.</p>
+                  )}
+                  {bucket === "pending" && s.collected_by && s.approved_at && !s.remittance_id && (
+                    <p className={styles.reason}>Approved. Waiting for the collector to hand in the cash and press Remit in the app, then verify it.</p>
+                  )}
                   {bucket === "pending" && !s.proof_path && (
                     <p className={styles.reason}>No receipt was attached to this payment.</p>
                   )}
@@ -1041,14 +1083,26 @@ export default function PaymentVerificationPage() {
                         <button className={styles.reject} disabled={busy} onClick={() => openReject(s)}>
                           Reject
                         </button>
-                        <button
-                          className={styles.verify}
-                          disabled={busy || (needsRemit(s, bills) && !s.remit_proof_path)}
-                          title={needsRemit(s, bills) && !s.remit_proof_path ? "Waiting for the technician's remit photo" : undefined}
-                          onClick={() => verify(s)}
-                        >
-                          {busy ? "Workingâ€¦" : "Verify payment"}
-                        </button>
+                        {s.collected_by && !s.approved_at ? (
+                          <button className={styles.verify} disabled={busy} onClick={() => void approveCollected(s)}>
+                            {busy ? "Working..." : "Approve payment"}
+                          </button>
+                        ) : (
+                          <button
+                            className={styles.verify}
+                            disabled={busy || (needsRemit(s, bills) && !s.remit_proof_path) || Boolean(s.collected_by && !s.remittance_id)}
+                            title={
+                              needsRemit(s, bills) && !s.remit_proof_path
+                                ? "Waiting for the technician's remit photo"
+                                : s.collected_by && !s.remittance_id
+                                  ? "Waiting for the collector to remit this cash"
+                                  : undefined
+                            }
+                            onClick={() => verify(s)}
+                          >
+                            {busy ? "Working..." : "Verify payment"}
+                          </button>
+                        )}
                       </>
                     )}
                   </div>
