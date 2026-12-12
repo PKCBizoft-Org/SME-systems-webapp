@@ -19,6 +19,7 @@ await applyMigrations(db, [
   '20261128160000_collector_name_trusted.sql',
   '20261130190000_collector_remittance.sql',
   '20261212150000_collector_cash_approve_and_reconnect.sql',
+  '20261212160000_reconnect_fee_must_be_paid.sql',
 ])
 await seed(db)
 
@@ -102,6 +103,13 @@ await t('paying the old bill alone does not reconnect (no reconnection fee yet)'
   eq((await cl()).installation_status, 'Terminated')
 })
 let BR
+await t('a cancelled or zero-amount reconnection fee does not reconnect', async () => {
+  await db.query(`insert into public.billing (tenant_id, client_id, bill_id, status, bill_type, bill_date, due_date, amount_due, original_amount, final_amount, billing_period_start)
+    values ($1, $2, 'RCF-X', 'Cancelled', 'Reconnection Fee', current_date, current_date + 3, 250, 250, 250, current_date - 90),
+           ($1, $2, 'RCF-0', 'Unpaid', 'Reconnection Fee', current_date, current_date + 3, 0, 0, 0, current_date - 120)`, [ID.tenant, T])
+  eq((await one(`select public.restore_terminated_if_paid($1) r`, [T])).r, false)
+  eq((await cl()).installation_status, 'Terminated')
+})
 await t('a reconnection fee that is still unpaid does not reconnect', async () => {
   BR = (await one(`insert into public.billing (tenant_id, client_id, bill_id, status, bill_type, bill_date, due_date, amount_due, original_amount, final_amount)
     values ($1, $2, 'RCF-001', 'Unpaid', 'Reconnection Fee', current_date, current_date + 3, 250, 250, 250) returning id`, [ID.tenant, T])).id
