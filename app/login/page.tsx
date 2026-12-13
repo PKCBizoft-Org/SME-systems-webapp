@@ -37,7 +37,12 @@ export default function LoginPage() {
     document.title = "Sign in | PKC BIZOFT";
     // ?changed=... after a password change (read after mount: the URL isn't known while rendering)
     const timer = window.setTimeout(() => {
-      const changed = new URLSearchParams(window.location.search).get("changed");
+      const params = new URLSearchParams(window.location.search);
+      const changed = params.get("changed");
+      if (params.get("idle")) {
+        setMessageOk(true);
+        setMessage("You were signed out after 15 minutes without activity. Sign in again to continue.");
+      }
       if (changed) {
         setMessageOk(true);
         setMessage(changed === "kept"

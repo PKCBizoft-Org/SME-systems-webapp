@@ -322,7 +322,7 @@ export default function PaymentVerificationPage() {
   }, [submissions, remitUrls]);
 
   // Fingerprint pending receipts (SHA-256, server-side) so the duplicate guard can spot a
-  // re-sent screenshot. Runs once per submission â€” only those still missing a hash.
+  // re-sent screenshot. Runs once per submission — only those still missing a hash.
   useEffect(() => {
     const wanted = submissions.filter(
       (s) => s.proof_path && !s.proof_hash && bucketOf(s.status) === "pending",
@@ -363,7 +363,7 @@ export default function PaymentVerificationPage() {
   );
 
   // Reads the Ref No. and Amount off the receipt image (OCR, in the browser) and compares
-  // them with what the customer typed â€” catches edited amounts and re-screenshots where the
+  // them with what the customer typed — catches edited amounts and re-screenshots where the
   // typed reference was changed. It confirms consistency, not that the receipt is genuine.
   async function runOcr(s: Submission) {
     if (!s.proof_path) return;
@@ -402,8 +402,8 @@ export default function PaymentVerificationPage() {
         if (headers) {
           const summary = mismatch
             ? `Receipt image contradicts typed details` +
-              (refMatch === false ? ` (ref ${imgRef} â‰  typed ${typedRef})` : "") +
-              (amountMatch === false ? ` (amount ${imgAmount} â‰  claimed ${claimed})` : "")
+              (refMatch === false ? ` (ref ${imgRef} ≠ typed ${typedRef})` : "") +
+              (amountMatch === false ? ` (amount ${imgAmount} ≠ claimed ${claimed})` : "")
             : "";
           void fetch("/api/accounting/ocr-flag", {
             method: "POST",
@@ -463,8 +463,8 @@ export default function PaymentVerificationPage() {
     const diff = claimed - expected;
     if (Math.abs(diff) < 1) return null;
     return diff < 0
-      ? `Short by ${formatPeso(-diff)} â€” claims ${formatPeso(claimed)} but ${formatPeso(expected)} is due.`
-      : `Over by ${formatPeso(diff)} â€” claims ${formatPeso(claimed)} but only ${formatPeso(expected)} is due (the extra becomes credit).`;
+      ? `Short by ${formatPeso(-diff)} — claims ${formatPeso(claimed)} but ${formatPeso(expected)} is due.`
+      : `Over by ${formatPeso(diff)} — claims ${formatPeso(claimed)} but only ${formatPeso(expected)} is due (the extra becomes credit).`;
   }
 
   // Every part of the same receipt (just the submission itself when it is not split).
@@ -555,7 +555,7 @@ export default function PaymentVerificationPage() {
           `Verified ${formatPeso(Number(result?.result?.amount ?? claimed))} for ${client?.customer_name || "the customer"}${receipt ? ` (${receipt})` : ""}. ` +
           (isBill
             ? left > 0
-              ? `Bill ${billRef} is partly paid â€” ${formatPeso(left)} is still due.`
+              ? `Bill ${billRef} is partly paid — ${formatPeso(left)} is still due.`
               : `Bill ${billRef} is now fully paid.`
             : toInstall
               ? "The installation job is with the technicians (it opened when the customer applied)."
@@ -636,7 +636,7 @@ export default function PaymentVerificationPage() {
         facts: [
           ["From", client?.customer_name || "this customer"],
           ["Method", submission.payment_method || "Payment"],
-          ["Reference", reference || "â€”"],
+          ["Reference", reference || "—"],
         ],
         detail: `One receipt for ${group.length} bills (${billRefs}). This records all of them and emails the customer once.`,
       });
@@ -649,7 +649,7 @@ export default function PaymentVerificationPage() {
       facts: [
         ["From", client?.customer_name || "this customer"],
         ["Method", submission.payment_method || "Payment"],
-        ["Reference", reference || "â€”"],
+        ["Reference", reference || "—"],
       ],
       detail: submission.billing_id
         ? `This records the payment against bill ${bill?.bill_id || ""} and emails the customer.` +
@@ -721,11 +721,11 @@ export default function PaymentVerificationPage() {
         <section className={styles.hero}>
           <div>
             <Link href="/accounting" className={styles.back}>
-              â† Accounting
+              ← Accounting
             </Link>
             <h1>Payment verification</h1>
             <Link href="/accounting/signals" style={{ fontSize: 14, display: "inline-block", marginBottom: 6 }}>
-              ðŸš© Fraud &amp; ops signals â†’
+              🚩 Fraud &amp; ops signals →
             </Link>
             <p>
               Check each GCash or bank payment against your own transaction history, then verify it. Verifying records the
@@ -733,7 +733,7 @@ export default function PaymentVerificationPage() {
             </p>
           </div>
           <button className={styles.refresh} onClick={() => void load(true)} disabled={refreshing}>
-            {refreshing ? "Refreshingâ€¦" : "â†» Refresh"}
+            {refreshing ? "Refreshing…" : "↻ Refresh"}
           </button>
         </section>
 
@@ -794,7 +794,7 @@ export default function PaymentVerificationPage() {
                         <div>
                           <dt>Paying bill</dt>
                           <dd>
-                            {bill?.bill_id || "â€”"}
+                            {bill?.bill_id || "—"}
                             {bill?.due_date && <em> (due {formatDate(bill.due_date)})</em>}
                           </dd>
                         </div>
@@ -802,7 +802,7 @@ export default function PaymentVerificationPage() {
                           <div>
                             <dt>Billing period</dt>
                             <dd>
-                              {formatDate(bill.billing_period_start)} â€“ {formatDate(bill.billing_period_end)}
+                              {formatDate(bill.billing_period_start)} – {formatDate(bill.billing_period_end)}
                             </dd>
                           </div>
                         )}
@@ -827,7 +827,7 @@ export default function PaymentVerificationPage() {
                     ) : (
                       <div>
                         <dt>Plan</dt>
-                        <dd>{planLabel(request?.requested_plan) || "â€”"}</dd>
+                        <dd>{planLabel(request?.requested_plan) || "—"}</dd>
                       </div>
                     )}
                     <div>
@@ -870,7 +870,7 @@ export default function PaymentVerificationPage() {
                     )}
                     <div>
                       <dt>Method</dt>
-                      <dd>{s.collected_by ? "Cash (collector)" : s.payment_method || "â€”"}</dd>
+                      <dd>{s.collected_by ? "Cash (collector)" : s.payment_method || "—"}</dd>
                     </div>
                     {s.collected_by && (
                       <>
@@ -883,7 +883,7 @@ export default function PaymentVerificationPage() {
                         </div>
                         <div>
                           <dt>Paid by</dt>
-                          <dd>{s.paid_by || "â€”"}</dd>
+                          <dd>{s.paid_by || "—"}</dd>
                         </div>
                         <div>
                           <dt>Where</dt>
@@ -901,7 +901,7 @@ export default function PaymentVerificationPage() {
                     )}
                     <div>
                       <dt>Reference no.</dt>
-                      <dd className={styles.mono}>{s.reference_number || "â€”"}</dd>
+                      <dd className={styles.mono}>{s.reference_number || "—"}</dd>
                     </div>
                     <div>
                       <dt>Paid on</dt>
@@ -939,7 +939,7 @@ export default function PaymentVerificationPage() {
                           fontWeight: 600,
                         }}
                       >
-                        âš  Possible duplicate â€” {what} was {already ? "already approved" : "also submitted"} {whose} on{" "}
+                        ⚠ Possible duplicate — {what} was {already ? "already approved" : "also submitted"} {whose} on{" "}
                         {formatDate(dup.twin.created_at)}. Check carefully before approving.
                       </p>
                     );
@@ -961,7 +961,7 @@ export default function PaymentVerificationPage() {
                           fontWeight: 600,
                         }}
                       >
-                        ðŸ’³ Amount mismatch â€” {note}
+                        💳 Amount mismatch — {note}
                       </p>
                     );
                   })()}
@@ -970,7 +970,7 @@ export default function PaymentVerificationPage() {
                     if (r.state === "error") {
                       return (
                         <p style={{ color: "#6b7280", fontSize: 13, margin: "8px 0" }}>
-                          ðŸ” Couldn&apos;t read the receipt clearly â€” check it by eye.
+                          🔍 Couldn&apos;t read the receipt clearly — check it by eye.
                         </p>
                       );
                     }
@@ -980,16 +980,16 @@ export default function PaymentVerificationPage() {
                     if (r.ref) {
                       lines.push(
                         `Ref on image ${r.ref}` +
-                          (r.refMatch === false ? ` âœ— (typed ${typedRef || "â€”"})` : r.refMatch ? " âœ“" : ""),
+                          (r.refMatch === false ? ` ✗ (typed ${typedRef || "—"})` : r.refMatch ? " ✓" : ""),
                       );
                     }
                     if (r.amount != null) {
                       lines.push(
                         `Amount on image ${formatPeso(r.amount)}` +
                           (r.amountMatch === false
-                            ? ` âœ— (claimed ${formatPeso(Number(s.amount_claimed || 0))})`
+                            ? ` ✗ (claimed ${formatPeso(Number(s.amount_claimed || 0))})`
                             : r.amountMatch
-                              ? " âœ“"
+                              ? " ✓"
                               : ""),
                       );
                     }
@@ -1008,8 +1008,8 @@ export default function PaymentVerificationPage() {
                           fontWeight: 600,
                         }}
                       >
-                        ðŸ” {bad ? "Receipt doesnâ€™t match â€” " : "Receipt reads: "}
-                        {lines.join(" Â· ")}
+                        🔍 {bad ? "Receipt doesn’t match — " : "Receipt reads: "}
+                        {lines.join(" · ")}
                       </p>
                     );
                   })()}
@@ -1075,7 +1075,7 @@ export default function PaymentVerificationPage() {
                         disabled={ocr[s.id]?.state === "loading"}
                         onClick={() => void runOcr(s)}
                       >
-                        {ocr[s.id]?.state === "loading" ? "Readingâ€¦" : "ðŸ” Read & check receipt"}
+                        {ocr[s.id]?.state === "loading" ? "Reading…" : "🔍 Read & check receipt"}
                       </button>
                     )}
                     {bucket === "pending" && (
@@ -1115,7 +1115,7 @@ export default function PaymentVerificationPage() {
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={proofUrl} alt="Customer payment receipt" />
                       ) : (
-                        <p>Loading receiptâ€¦</p>
+                        <p>Loading receipt…</p>
                       )}
                     </div>
                   )}
@@ -1160,7 +1160,7 @@ export default function PaymentVerificationPage() {
                 Cancel
               </button>
               <button className={styles.reject} disabled={busyId === rejecting.id} onClick={() => void confirmReject()}>
-                {busyId === rejecting.id ? "Rejectingâ€¦" : "Reject payment"}
+                {busyId === rejecting.id ? "Rejecting…" : "Reject payment"}
               </button>
             </div>
           </div>
@@ -1239,7 +1239,7 @@ export default function PaymentVerificationPage() {
                 disabled={!secondaryPassword || busyId === needsSecondary.id}
                 onClick={() => void runVerify(needsSecondary, secondaryPassword)}
               >
-                {busyId === needsSecondary.id ? "Checkingâ€¦" : "Approve payment"}
+                {busyId === needsSecondary.id ? "Checking…" : "Approve payment"}
               </button>
             </div>
           </div>
