@@ -106,7 +106,7 @@ drop policy if exists payroll_runs_read on public.payroll_runs;
 create policy payroll_runs_read on public.payroll_runs for select to authenticated
   using (public.hr_is_manager(tenant_id)
          or (status in ('finalized', 'paid')
-             and exists (select 1 from public.payroll_lines l where l.run_id = id and l.user_id = (select auth.uid()))));
+             and exists (select 1 from public.payroll_lines l where l.run_id = payroll_runs.id and l.user_id = (select auth.uid()))));
 drop policy if exists payroll_lines_read on public.payroll_lines;
 create policy payroll_lines_read on public.payroll_lines for select to authenticated
   using (public.hr_is_manager(tenant_id) or (user_id = (select auth.uid()) and public.hr_run_released(run_id)));

@@ -197,6 +197,7 @@ await t('finalize freezes, lowers balances, staff see own line', async () => {
   eq((await db.query(`select status, assumed_from from public.payroll_runs where id = $1`, [run1])).rows[0].assumed_from, null, 'no assumed days')
   eq(num((await db.query(`select public.hr_advance_balance($1) v`, [advId])).rows[0].v), 500, 'balance')
   eq((await as(S.P, `select count(*)::int n from public.payroll_lines`)).rows[0].n, 1, 'own')
+  eq((await as(S.P, `select count(*)::int n from public.payroll_runs where id = $1`, [run1])).rows[0].n, 1, 'own finalized run visible')
   const slip = await val(S.P, `select public.hr_payslip($1)`, [(await line(run1, S.P)).id])
   eq(slip.net, 7600); eq(slip.adjustments.length, 1)
   eq((await as(ID.acc2, `select count(*)::int n from public.payroll_lines`)).rows[0].n, 0, 'other tenant')
