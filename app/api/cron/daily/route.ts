@@ -234,6 +234,31 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // Field tools not returned on time (businesses with HR in their plan).
+  {
+    const { data: hrTenants } = await admin.from('tenants').select('id, name')
+    for (const t of hrTenants || []) {
+      const { data: has } = await admin.rpc('tenant_has_feature', { p_tenant: t.id, p_key: 'hr' })
+      if (!has) continue
+      const { data: late, error: lateError } = await admin.rpc('hr_overdue_tools', { p_tenant: t.id })
+      if (lateError) {
+        console.error('hr_overdue_tools failed:', lateError.message)
+        continue
+      }
+      if (late && late.length > 0) {
+        const when = (iso: string) =>
+          new Date(iso).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+        problems.push(
+          `Tools not returned (${t.name}): ` +
+            (late as { name: string; tag_code: string; holder_name: string; due_at: string }[])
+              .map((x) => `${x.name} ${x.tag_code} — ${x.holder_name}, due ${when(x.due_at)}`)
+              .join('; ') +
+            '. See Inventory > Field tools.',
+        )
+      }
+    }
+  }
+
   // Every morning: one designed email with yesterday's numbers and anything that
   // needs a human (the health-check problems above are listed first).
   let alerted = false
