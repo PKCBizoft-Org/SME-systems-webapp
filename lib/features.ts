@@ -4,7 +4,7 @@
 
 export type FeatureKey =
   | 'inventory' | 'collectors' | 'attendance' | 'sms' | 'tracking' | 'referrals' | 'money'
-  | 'router' | 'messenger' | 'fraud_guard' | 'expansion'
+  | 'router' | 'messenger' | 'fraud_guard' | 'expansion' | 'hr'
 
 export type PlanName = 'Pro' | 'Business'
 
@@ -20,9 +20,15 @@ export const FEATURES: Record<FeatureKey, { label: string; minPlan: PlanName }> 
   messenger: { label: 'Messenger bot', minPlan: 'Business' },
   fraud_guard: { label: 'Fraud guard', minPlan: 'Business' },
   expansion: { label: 'Expansion planner', minPlan: 'Business' },
+  hr: { label: 'HR and payroll', minPlan: 'Business' },
 }
 
+// First match wins: keep more specific paths above their parents.
 const PAGES: [string, FeatureKey][] = [
+  ['/inventory/tools', 'hr'],
+  ['/accounting/staff-pay', 'hr'],
+  ['/accounting/advances', 'hr'],
+  ['/accounting/payroll', 'hr'],
   ['/inventory', 'inventory'],
   ['/insights/job-materials', 'inventory'],
   ['/insights/stock-audit', 'inventory'],
