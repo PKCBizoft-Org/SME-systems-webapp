@@ -92,6 +92,23 @@ await t('other tenant manager cannot save', async () => {
   await rejects(() => as(ID.acc2, `select public.hr_save_staff_pay($1, $2, '{"employment_status":"regular","monthly_rate":1,"rest_day":1}'::jsonb)`, [ID.tenant2, TECH]), /not staff/)
 })
 
+section('Staff list')
+await t('manager lists staff with names and pay; staff cannot', async () => {
+  await db.query(`insert into public.user_profiles (user_id, full_name) values ($1, 'Tech One') on conflict (user_id) do update set full_name = excluded.full_name`, [TECH])
+  const rows = (await as(ID.acc, `select * from public.hr_staff_list($1)`, [T])).rows
+  const tech = rows.find((r) => r.user_id === TECH)
+  eq(tech.name, 'Tech One'); eq(tech.role, 'technician'); eq(tech.monthly_rate, '16000.00'); eq(tech.employment_status, 'regular')
+  ok(rows.some((r) => r.user_id === TECH2 && r.monthly_rate === null), 'not set up yet listed')
+  await rejects(() => as(TECH, `select * from public.hr_staff_list($1)`, [T]), /accounting or admin/)
+})
+
+await t('any staff can list names and roles, without pay', async () => {
+  const rows = (await as(TECH2, `select * from public.hr_staff_names($1)`, [T])).rows
+  ok(rows.some((r) => r.user_id === TECH && r.name === 'Tech One' && r.role === 'technician'), 'listed')
+  ok(!('monthly_rate' in rows[0]), 'no pay')
+  await rejects(() => as(ID.acc2, `select * from public.hr_staff_names($1)`, [T]), /not staff/)
+})
+
 section('Holidays')
 await t('manager adds a holiday, staff reads it, staff cannot add', async () => {
   await as(ID.acc, `insert into public.hr_holidays (tenant_id, day, name, kind) values ($1, '2026-12-25', 'Christmas', 'regular')`, [T])

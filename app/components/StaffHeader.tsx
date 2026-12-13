@@ -88,6 +88,7 @@ const GROUPS: { key: GroupKey; label: string; roles: string[]; badge?: Item["bad
     roles: ["admin", "inventory", "stockman"],
     items: [
       { label: "Inventory", href: "/inventory" },
+      { label: "Field tools", href: "/inventory/tools" },
       { label: "Job materials", href: "/insights/job-materials", permission: "inventory", notFor: ["stockman"] },
       { label: "Stock audit", href: "/insights/stock-audit", permission: "inventory", notFor: ["stockman"] },
     ],
@@ -106,6 +107,9 @@ const GROUPS: { key: GroupKey; label: string; roles: string[]; badge?: Item["bad
       { label: "Referral payouts", href: "/accounting/referrals", badge: "withdrawals" },
       { label: "Staff referral rewards", href: "/accounting/staff-referrals" },
       { label: "Attendance (HR)", href: "/accounting/attendance" },
+      { label: "Staff pay (HR)", href: "/accounting/staff-pay" },
+      { label: "Payroll", href: "/accounting/payroll" },
+      { label: "Cash advances", href: "/accounting/advances" },
       { label: "Plan changes", href: "/accounting/plan-changes" },
       { label: "Messenger (needs reply, leads, teach bot)", href: "/accounting/messenger" },
       { label: "Number updates (Messenger)", href: "/accounting/number-updates" },

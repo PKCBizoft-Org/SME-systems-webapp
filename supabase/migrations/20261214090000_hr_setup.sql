@@ -164,6 +164,50 @@ begin
 end;
 $$;
 
+-- Staff of the business with names and pay details (managers only), for the HR pages.
+create or replace function public.hr_staff_list(p_tenant uuid)
+returns table (user_id uuid, name text, employee_number text, role text, date_hired date,
+               employment_status text, monthly_rate numeric, rest_day smallint, payroll_included boolean,
+               attendance_exempt boolean, date_left date, sss_no text, philhealth_no text, pagibig_no text, tin text)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.hr_is_manager(p_tenant) then
+    raise exception 'Only accounting or admin staff can see pay details.';
+  end if;
+  return query
+    select tu.user_id,
+           coalesce(nullif(btrim(to_jsonb(up) ->> 'full_name'), ''), u.email)::text,
+           (to_jsonb(up) ->> 'employee_number')::text,
+           tu.role::text,
+           (to_jsonb(up) ->> 'date_hired')::date,
+           p.employment_status, p.monthly_rate, p.rest_day, p.payroll_included, p.attendance_exempt, p.date_left,
+           p.sss_no, p.philhealth_no, p.pagibig_no, p.tin
+    from public.tenant_users tu
+    join auth.users u on u.id = tu.user_id
+    left join public.user_profiles up on up.user_id = tu.user_id
+    left join public.staff_pay p on p.tenant_id = tu.tenant_id and p.user_id = tu.user_id
+    where tu.tenant_id = p_tenant and tu.role in ('admin', 'accounting', 'technician', 'collector', 'inventory')
+    order by 2;
+end;
+$$;
+
+-- Names and roles only (any staff of the business), e.g. for the Stockman's tool sign-out.
+create or replace function public.hr_staff_names(p_tenant uuid)
+returns table (user_id uuid, name text, employee_number text, role text)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.hr_is_staff(p_tenant) then raise exception 'You are not staff of this business.'; end if;
+  return query
+    select tu.user_id, coalesce(nullif(btrim(to_jsonb(up) ->> 'full_name'), ''), u.email)::text,
+           (to_jsonb(up) ->> 'employee_number')::text, tu.role::text
+    from public.tenant_users tu
+    join auth.users u on u.id = tu.user_id
+    left join public.user_profiles up on up.user_id = tu.user_id
+    where tu.tenant_id = p_tenant and tu.role in ('admin', 'accounting', 'technician', 'collector', 'inventory')
+    order by 2;
+end;
+$$;
+
 -- ------------------------------------------------------------------ holidays
 create table if not exists public.hr_holidays (
   tenant_id uuid not null references public.tenants(id) on delete cascade,
@@ -185,10 +229,10 @@ grant select on public.staff_pay, public.hr_settings to authenticated;
 -- ------------------------------------------------------------------ gating + grants
 insert into public.feature_routes (route, feature) values
   ('/hr_settings', 'hr'), ('/staff_pay', 'hr'), ('/hr_holidays', 'hr'),
-  ('/rpc/hr_get_settings', 'hr'), ('/rpc/hr_save_settings', 'hr'), ('/rpc/hr_save_staff_pay', 'hr')
+  ('/rpc/hr_get_settings', 'hr'), ('/rpc/hr_save_settings', 'hr'), ('/rpc/hr_save_staff_pay', 'hr'), ('/rpc/hr_staff_list', 'hr'), ('/rpc/hr_staff_names', 'hr')
 on conflict (route) do update set feature = excluded.feature;
 
 revoke execute on function public.hr_is_manager(uuid), public.hr_is_staff(uuid), public.hr_get_settings(uuid),
-  public.hr_save_settings(uuid, jsonb), public.hr_save_staff_pay(uuid, uuid, jsonb) from public, anon;
+  public.hr_save_settings(uuid, jsonb), public.hr_save_staff_pay(uuid, uuid, jsonb), public.hr_staff_list(uuid), public.hr_staff_names(uuid) from public, anon;
 grant execute on function public.hr_is_manager(uuid), public.hr_is_staff(uuid), public.hr_get_settings(uuid),
-  public.hr_save_settings(uuid, jsonb), public.hr_save_staff_pay(uuid, uuid, jsonb) to authenticated, service_role;
+  public.hr_save_settings(uuid, jsonb), public.hr_save_staff_pay(uuid, uuid, jsonb), public.hr_staff_list(uuid), public.hr_staff_names(uuid) to authenticated, service_role;
