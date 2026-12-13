@@ -21,6 +21,7 @@ export async function POST(request: NextRequest) {
   const billType = typeof body.billType === 'string' ? body.billType : ''
   const amount = billType === 'Reconnection Fee' ? RECONNECTION_FEE : Number(body.amount)
   const dueDate = typeof body.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.dueDate) ? body.dueDate : null
+  const billDate = typeof body.billDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.billDate) ? body.billDate : null
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : ''
 
   if (!clientId) return NextResponse.json({ error: 'Choose the customer.' }, { status: 400 })
@@ -43,6 +44,7 @@ export async function POST(request: NextRequest) {
     p_amount: Math.round(amount * 100) / 100,
     p_due_date: dueDate,
     p_note: note || null,
+    p_bill_date: billDate,
   })
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
 

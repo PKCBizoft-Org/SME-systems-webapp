@@ -272,6 +272,7 @@ export default function AccountingCustomerPage() {
   const [addType, setAddType] = useState<string>(BILL_TYPES_BY_HAND[0]);
   const [addAmount, setAddAmount] = useState("");
   const [addDue, setAddDue] = useState("");
+  const [addBillDate, setAddBillDate] = useState("");
   const [addNote, setAddNote] = useState("");
   const [addBusy, setAddBusy] = useState(false);
   const [dayBusy, setDayBusy] = useState(false);
@@ -609,6 +610,7 @@ export default function AccountingCustomerPage() {
   function openAddBill() {
     chooseAddType(BILL_TYPES_BY_HAND[0]);
     setAddDue("");
+    setAddBillDate(phToday());
     setAddNote("");
     setAddError("");
     setFlash(null);
@@ -641,6 +643,8 @@ export default function AccountingCustomerPage() {
     const amount = Number(addAmount.replace(/,/g, ""));
     if (!Number.isFinite(amount) || amount <= 0) return setAddError("Enter the amount.");
     if (addType === "Adjustment" && !addNote.trim()) return setAddError("Say what the adjustment is for.");
+    if (addBillDate && addBillDate > phToday()) return setAddError("The bill date cannot be in the future.");
+    if (addBillDate && addDue && addBillDate > addDue) return setAddError("The bill date cannot be after the due date.");
 
     const { data } = await supabase.auth.getSession();
     const token = data.session?.access_token;
@@ -657,6 +661,7 @@ export default function AccountingCustomerPage() {
           billType: addType,
           amount,
           dueDate: addDue || undefined,
+          billDate: addBillDate || undefined,
           note: addNote.trim(),
         }),
       });
@@ -1600,6 +1605,16 @@ export default function AccountingCustomerPage() {
                   disabled={addBusy}
                   readOnly={addType === "Reconnection Fee"}
                   title={addType === "Reconnection Fee" ? "The reconnection fee is fixed at ₱250." : undefined}
+                />
+              </label>
+              <label className="field">
+                <span>BILL DATE</span>
+                <input
+                  type="date"
+                  value={addBillDate}
+                  max={phToday()}
+                  onChange={(e) => setAddBillDate(e.target.value)}
+                  disabled={addBusy}
                 />
               </label>
               <label className="field">
