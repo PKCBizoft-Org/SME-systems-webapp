@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getCaller, hasTenantRole, isSessionVerified, verifySecondaryPassword } from '@/lib/serverSecurity'
+import crypto from 'crypto'
+import { getCaller, hasTenantRole, isSessionVerified, tenantHasFeature, verifySecondaryPassword } from '@/lib/serverSecurity'
 import { smtpConfigured } from '@/lib/mailer'
 import { sendApprovedEmail } from '@/lib/notifyEmail'
 import { docUrl } from '@/lib/docLinks'
@@ -28,6 +29,8 @@ export async function POST(request: NextRequest) {
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : ''
   const paidOn = typeof body.paidOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.paidOn) ? body.paidOn : null
   const secondary = typeof body.secondary === 'string' ? body.secondary : ''
+  const proofPath = typeof body.proofPath === 'string' ? body.proofPath.trim() : ''
+  const allowSameImage = body.allowSameImage === true
 
   if (!billingId) return NextResponse.json({ error: 'Choose the bill this payment is for.' }, { status: 400 })
   if (!METHODS.includes(method)) return NextResponse.json({ error: 'Choose how the customer paid.' }, { status: 400 })
@@ -35,12 +38,58 @@ export async function POST(request: NextRequest) {
   if (method !== 'Cash' && !reference) {
     return NextResponse.json({ error: 'Enter the transaction reference number.' }, { status: 400 })
   }
+  // Same as a customer's app payment: a GCash or bank payment needs its screenshot.
+  if (method !== 'Cash' && !proofPath) {
+    return NextResponse.json({ error: 'Attach the photo or screenshot of the payment.' }, { status: 400 })
+  }
 
-  const { data: bill } = await caller.admin.from('billing').select('id, tenant_id').eq('id', billingId).maybeSingle()
+  const { data: bill } = await caller.admin.from('billing').select('id, tenant_id, client_id').eq('id', billingId).maybeSingle()
   if (!bill) return NextResponse.json({ error: 'Bill not found.' }, { status: 404 })
 
   if (!(await hasTenantRole(caller, bill.tenant_id, ['admin', 'accounting']))) {
     return NextResponse.json({ error: 'Only accounting or admin staff can record payments.' }, { status: 403 })
+  }
+
+  // The photo must be one this staff member just uploaded for this customer.
+  let proofHash: string | null = null
+  if (proofPath) {
+    if (!proofPath.startsWith(`${caller.user.id}/${bill.client_id}/recorded-`) || proofPath.includes('..')) {
+      return NextResponse.json({ error: 'That payment photo is not valid. Attach it again.' }, { status: 400 })
+    }
+    const { data: file, error: fileError } = await caller.admin.storage.from('payment-proofs').download(proofPath)
+    if (fileError || !file) {
+      return NextResponse.json({ error: 'The payment photo did not upload. Attach it again.' }, { status: 400 })
+    }
+    proofHash = crypto.createHash('sha256').update(Buffer.from(await file.arrayBuffer())).digest('hex')
+
+    // Fraud guard: the exact same image already used on another payment in this business.
+    if (!allowSameImage && (await tenantHasFeature(bill.tenant_id, 'fraud_guard', caller.admin))) {
+      const [{ data: samePay }, { data: sameSub }] = await Promise.all([
+        caller.admin
+          .from('payments')
+          .select('receipt_number, payment_date')
+          .eq('tenant_id', bill.tenant_id)
+          .eq('proof_hash', proofHash)
+          .limit(1)
+          .maybeSingle(),
+        caller.admin
+          .from('payment_submissions')
+          .select('reference_number, created_at, status')
+          .eq('tenant_id', bill.tenant_id)
+          .eq('proof_hash', proofHash)
+          .limit(1)
+          .maybeSingle(),
+      ])
+      if (samePay || sameSub) {
+        const where = samePay
+          ? `payment ${samePay.receipt_number || ''} (${samePay.payment_date || ''})`
+          : `a customer's app payment${sameSub?.reference_number ? ` with reference ${sameSub.reference_number}` : ''} (${String(sameSub?.status || 'pending').toLowerCase()})`
+        return NextResponse.json(
+          { error: `This exact photo was already used on ${where}. Check it is not the same payment.`, code: 'same_image' },
+          { status: 409 },
+        )
+      }
+    }
   }
 
   if (amount >= SECONDARY_THRESHOLD) {
@@ -74,6 +123,15 @@ export async function POST(request: NextRequest) {
     customer_name?: string
     customer_email?: string
     reference?: string
+  }
+
+  // Keep the photo with the payment. The payment is already recorded; a failure here is logged, not undone.
+  if (proofPath && result.payment_uuid) {
+    const { error: proofError } = await caller.admin
+      .from('payments')
+      .update({ proof_path: proofPath, proof_hash: proofHash })
+      .eq('id', result.payment_uuid)
+    if (proofError) console.error('Saving the recorded payment photo failed:', proofError)
   }
 
   const receiptUrl = result.payment_uuid ? docUrl('r', result.payment_uuid) : null

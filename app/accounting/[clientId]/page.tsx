@@ -77,6 +77,7 @@ type PaymentRecord = {
   amount_paid: number | null;
   payment_date: string | null;
   payment_method: string | null;
+  proof_path: string | null;
 };
 
 type ReminderResult = { type: "success" | "error"; message: string };
@@ -125,7 +126,7 @@ type ProofSubmission = {
 
 const PAYMENT_COLUMNS = `
   id, tenant_id, client_id, billing_id, payment_id, receipt_number,
-  amount_paid, payment_date, payment_method
+  amount_paid, payment_date, payment_method, proof_path
 `;
 
 
@@ -259,6 +260,10 @@ export default function AccountingCustomerPage() {
   const [recBusy, setRecBusy] = useState(false);
   const [recError, setRecError] = useState("");
   const [recWaiting, setRecWaiting] = useState(0);
+  // Photo of the payment, like a customer attaches in the app. Uploaded once, then reused on retry.
+  const [recProof, setRecProof] = useState<File | null>(null);
+  const [recProofPath, setRecProofPath] = useState("");
+  const [recSameImage, setRecSameImage] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
 
   // Adding a bill by hand: Monthly (a missed month, or early), Installation Fee, Reconnection Fee (fixed ₱250) or Adjustment.
@@ -512,6 +517,9 @@ export default function AccountingCustomerPage() {
     setRecDate(phToday());
     setRecMax(phToday());
     setRecWaiting(0);
+    setRecProof(null);
+    setRecProofPath("");
+    setRecSameImage(false);
     setFlash(null);
     setRecordFor({ bill, balance });
 
@@ -532,6 +540,8 @@ export default function AccountingCustomerPage() {
       return setRecError(`Only ${formatPeso(recordFor.balance)} is left on this bill.`);
     }
     if (recMethod !== "Cash" && !recReference.trim()) return setRecError("Enter the transaction reference number.");
+    if (recMethod !== "Cash" && !recProof) return setRecError("Attach the photo or screenshot of the payment.");
+    if (recProof && recProof.size > 8 * 1024 * 1024) return setRecError("That photo is too big (8 MB at most).");
 
     const { data } = await supabase.auth.getSession();
     const token = data.session?.access_token;
@@ -540,6 +550,18 @@ export default function AccountingCustomerPage() {
     setRecBusy(true);
     setRecError("");
     try {
+      // The original file is kept (not shrunk) so its fingerprint can match a re-used screenshot.
+      let proofPath = recProofPath;
+      if (recProof && !proofPath) {
+        const userId = data.session?.user.id;
+        const ext = recProof.type === "image/png" ? "png" : recProof.type === "image/webp" ? "webp" : "jpg";
+        proofPath = `${userId}/${recordFor.bill.client_id ?? clientId}/recorded-${Date.now()}.${ext}`;
+        const { error: upError } = await supabase.storage
+          .from("payment-proofs")
+          .upload(proofPath, recProof, { upsert: false, contentType: recProof.type || "image/jpeg" });
+        if (upError) throw new Error(`Could not upload the photo: ${upError.message}`);
+        setRecProofPath(proofPath);
+      }
       const response = await fetch("/api/accounting/record-payment", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -551,6 +573,8 @@ export default function AccountingCustomerPage() {
           paidOn: recDate,
           note: recNote.trim(),
           secondary: recSecondary || undefined,
+          proofPath: proofPath || undefined,
+          allowSameImage: recSameImage || undefined,
         }),
       });
       const result = await response.json().catch(() => ({}));
@@ -558,6 +582,11 @@ export default function AccountingCustomerPage() {
       if (response.status === 428 || result?.code === "secondary_wrong") {
         setRecNeedsSecondary(true);
         setRecError(result?.code === "secondary_wrong" ? result.error : "");
+        return;
+      }
+      if (result?.code === "same_image") {
+        setRecSameImage(true);
+        setRecError(`${result.error} Press "Record anyway" if it really is a different payment.`);
         return;
       }
       if (!response.ok) throw new Error(result?.error || "The payment could not be recorded.");
@@ -682,6 +711,19 @@ export default function AccountingCustomerPage() {
     } finally {
       setDayBusy(false);
     }
+  }
+
+  async function openPaymentPhoto(path: string) {
+    // Open the tab first (inside the click) so the browser does not block it as a pop-up.
+    const tab = window.open("", "_blank");
+    const { data, error } = await supabase.storage.from("payment-proofs").createSignedUrl(path, 300);
+    if (error || !data?.signedUrl) {
+      tab?.close();
+      setPaymentsError(error?.message || "Unable to open the payment photo.");
+      return;
+    }
+    if (tab) tab.location.href = data.signedUrl;
+    else window.location.assign(data.signedUrl);
   }
 
   async function toggleProof(submission: ProofSubmission) {
@@ -1308,6 +1350,15 @@ export default function AccountingCustomerPage() {
                         >
                           Receipt
                         </button>
+                        {payment.proof_path && (
+                          <button
+                            className="row-action"
+                            title="The photo or screenshot attached when this payment was recorded"
+                            onClick={() => void openPaymentPhoto(payment.proof_path as string)}
+                          >
+                            Photo
+                          </button>
+                        )}
                       </td>
                       <td>{payment.payment_id || "—"}</td>
                       <td>{formatDate(payment.payment_date)}</td>
@@ -1659,6 +1710,20 @@ export default function AccountingCustomerPage() {
             </div>
 
             <label className="field">
+              <span>{recMethod === "Cash" ? "PHOTO OF THE PAYMENT (OPTIONAL)" : "PHOTO / SCREENSHOT OF THE PAYMENT"}</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={recBusy}
+                onChange={(e) => {
+                  setRecProof(e.target.files?.[0] || null);
+                  setRecProofPath("");
+                  setRecSameImage(false);
+                }}
+              />
+            </label>
+
+            <label className="field">
               <span>NOTE (OPTIONAL, KEPT IN THE AUDIT LOG)</span>
               <textarea
                 value={recNote}
@@ -1695,7 +1760,7 @@ export default function AccountingCustomerPage() {
                 onClick={() => void submitRecord()}
                 disabled={recBusy || recWaiting > 0 || (recNeedsSecondary && !recSecondary)}
               >
-                {recBusy ? "Recording…" : "Record payment"}
+                {recBusy ? "Recording…" : recSameImage ? "Record anyway" : "Record payment"}
               </button>
             </footer>
           </section>
