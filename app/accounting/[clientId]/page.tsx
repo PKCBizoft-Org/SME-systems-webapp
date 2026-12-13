@@ -1619,7 +1619,17 @@ export default function AccountingCustomerPage() {
               </label>
               <label className="field">
                 <span>DUE DATE (OPTIONAL)</span>
-                <input type="date" value={addDue} min={phToday()} onChange={(e) => setAddDue(e.target.value)} disabled={addBusy} />
+                <input
+                  type="date"
+                  value={addDue}
+                  onChange={(e) => {
+                    const due = e.target.value;
+                    setAddDue(due);
+                    // A bill cannot be dated after it is due.
+                    if (due && addBillDate && addBillDate > due) setAddBillDate(due);
+                  }}
+                  disabled={addBusy}
+                />
               </label>
             </div>
             <p style={{ margin: "-4px 20px 16px", opacity: 0.7, fontSize: 14 }}>
@@ -1628,6 +1638,12 @@ export default function AccountingCustomerPage() {
                 : "Left blank, it is due at the end of the month, and never less than 7 days from today."}{" "}
               Grace period, disconnection and termination follow the same days as a monthly bill.
             </p>
+            {addDue && addDue < phToday() && (
+              <p className="result" style={{ margin: "-4px 20px 16px" }}>
+                This due date is in the past. The bill will show it as overdue, but the grace period, disconnection
+                and termination count from today, so the customer is not cut off tonight.
+              </p>
+            )}
 
             <label className="field">
               <span>{addType === "Adjustment" ? "WHAT IS THIS FOR? (REQUIRED)" : "NOTE (OPTIONAL, KEPT IN THE AUDIT LOG)"}</span>
