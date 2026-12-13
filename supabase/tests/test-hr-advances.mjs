@@ -95,9 +95,9 @@ await t('reject needs a reason', async () => {
   await rejects(() => as(ID.acc, `select public.hr_decide_advance($1, false)`, [id]), /reason/)
   await as(REG2, `select public.hr_cancel_advance($1)`, [id])
 })
-await t('cancel refused after release', async () => {
+await t('staff cannot cancel after release', async () => {
   const id = (await db.query(`select id from public.cash_advances where status = 'released' and user_id = $1`, [REG])).rows[0].id
-  await rejects(() => as(ID.acc, `select public.hr_cancel_advance($1)`, [id]), /released/)
+  await rejects(() => as(REG, `select public.hr_cancel_advance($1)`, [id]), /released/)
 })
 await t('accounting can create an approved advance directly; regular-only still applies', async () => {
   const id = await val(ID.acc, `select public.hr_create_advance($1, $2, 200, 'medicine')`, [T, REG2])
@@ -116,6 +116,14 @@ await t('installment due: 1000 over 3 = 333.33, 333.33, then 333.34', async () =
   await finalizeDeduction(id, 333.33)
   eq(await due(), 333.34, 'last takes the remainder')
   eq(Number((await db.query(`select public.hr_advance_balance($1) v`, [id])).rows[0].v), 333.34, 'balance')
+})
+await t('a manager cancels a released advance only while nothing was deducted', async () => {
+  const deducted = (await db.query(`select id from public.cash_advances where status = 'released' and user_id = $1`, [REG])).rows[0].id
+  await rejects(() => as(ID.acc, `select public.hr_cancel_advance($1)`, [deducted]), /released/)
+  const id = await val(ID.acc, `select public.hr_create_advance($1, $2, 100, 'typo')`, [T, REG])
+  await as(ID.acc, `select public.hr_release_advance($1)`, [id])
+  await as(ID.acc, `select public.hr_cancel_advance($1)`, [id])
+  eq(await status(id), 'cancelled')
 })
 await t('staff sees own advances only', async () => {
   eq((await as(REG2, `select count(*)::int n from public.cash_advances where user_id <> $1`, [REG2])).rows[0].n, 0)

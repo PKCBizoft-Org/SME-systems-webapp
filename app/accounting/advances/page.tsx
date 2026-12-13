@@ -188,8 +188,17 @@ export default function AdvancesPage() {
                           Release (cash handed over)
                         </button>
                       )}{" "}
-                      {["requested", "approved"].includes(a.status) && (
-                        <button className={styles.tab} disabled={busy} onClick={() => window.confirm("Cancel this cash advance?") && void run(() => hrRpc("hr_cancel_advance", { p_advance: a.id }), "Cancelled.")}>Cancel</button>
+                      {["requested", "approved", "released"].includes(a.status) && (
+                        <button
+                          className={styles.tab}
+                          disabled={busy}
+                          onClick={() =>
+                            window.confirm(a.status === "released" ? "Cancel this released cash advance? Only possible before any payslip took part of it (for an amount entered by mistake)." : "Cancel this cash advance?") &&
+                            void run(() => hrRpc("hr_cancel_advance", { p_advance: a.id }), "Cancelled.")
+                          }
+                        >
+                          Cancel
+                        </button>
                       )}
                     </td>
                   </tr>

@@ -23,7 +23,7 @@ $$;
 create or replace function public.hr_is_staff(p_tenant uuid)
 returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.tenant_users tu where tu.user_id = auth.uid() and tu.tenant_id = p_tenant);
+  select exists (select 1 from public.tenant_users tu where tu.user_id = auth.uid() and tu.tenant_id = p_tenant and tu.role <> 'customer');
 $$;
 
 -- ------------------------------------------------------------------ settings
@@ -131,7 +131,7 @@ begin
   if not public.hr_is_manager(p_tenant) then
     raise exception 'Only accounting or admin staff can change pay details.';
   end if;
-  if not exists (select 1 from public.tenant_users tu where tu.user_id = p_user and tu.tenant_id = p_tenant) then
+  if not exists (select 1 from public.tenant_users tu where tu.user_id = p_user and tu.tenant_id = p_tenant and tu.role <> 'customer') then
     raise exception 'That person is not staff of this business.';
   end if;
   select * into old from public.staff_pay where tenant_id = p_tenant and user_id = p_user;
@@ -186,7 +186,7 @@ begin
     join auth.users u on u.id = tu.user_id
     left join public.user_profiles up on up.user_id = tu.user_id
     left join public.staff_pay p on p.tenant_id = tu.tenant_id and p.user_id = tu.user_id
-    where tu.tenant_id = p_tenant and tu.role in ('admin', 'accounting', 'technician', 'collector', 'inventory')
+    where tu.tenant_id = p_tenant and tu.role <> 'customer'
     order by 2;
 end;
 $$;
@@ -203,7 +203,7 @@ begin
     from public.tenant_users tu
     join auth.users u on u.id = tu.user_id
     left join public.user_profiles up on up.user_id = tu.user_id
-    where tu.tenant_id = p_tenant and tu.role in ('admin', 'accounting', 'technician', 'collector', 'inventory')
+    where tu.tenant_id = p_tenant and tu.role <> 'customer'
     order by 2;
 end;
 $$;

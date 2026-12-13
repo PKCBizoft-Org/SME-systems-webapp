@@ -49,13 +49,14 @@ const S = {
   ADV: 'b0000000-0000-0000-0000-0000000000d9', TOOL: 'b0000000-0000-0000-0000-0000000000da',
 }
 const NOSET = 'b0000000-0000-0000-0000-0000000000db'
+const STK = 'b0000000-0000-0000-0000-0000000000dc'
 const setToday = (d) => db.exec(`create or replace function public.today_ph() returns date language sql stable as $f$ select date '${d}' $f$;`)
 await setToday('2026-12-20')
-const users = [...Object.values(S), NOSET, ADMIN]
+const users = [...Object.values(S), NOSET, ADMIN, STK]
 await db.exec(`
   insert into auth.users (id, email) values ${users.map((u, i) => `('${u}', 'staff${i}@pkc.test')`).join(', ')};
   insert into public.tenant_users (user_id, tenant_id, role) values
-    ${[...Object.values(S), NOSET].map((u) => `('${u}', '${T}', 'technician')`).join(', ')}, ('${ADMIN}', '${T}', 'admin');
+    ${[...Object.values(S), NOSET].map((u) => `('${u}', '${T}', 'technician')`).join(', ')}, ('${ADMIN}', '${T}', 'admin'), ('${STK}', '${T}', 'stockman');
   insert into public.user_profiles (user_id, full_name, date_hired) values
     ${Object.entries(S).map(([k, u]) => `('${u}', '${k}', '${k === 'HIRE' ? '2026-12-10' : '2026-01-01'}')`).join(', ')};
   update public.tenants set work_start = '08:00' where id = '${T}';
@@ -179,10 +180,10 @@ await t('manual adjustment survives rebuild', async () => {
 })
 await t('shortfall: net floored at 0, advance skipped', async () => {
   let l = await line(run1, S.SHORT)
-  eq(num(l.absent_days), 13); eq(l.absent_amount, '7476.04')
+  eq(num(l.absent_days), 13); eq(l.absent_amount, '7500.00', 'no day worked: nothing earned, absences = the half-month')
   await as(ID.acc, `select public.hr_add_adjustment($1, 'deduction', 'Uniform', 100)`, [l.id])
   l = await line(run1, S.SHORT)
-  eq(l.net, '0.00'); eq(l.advance_deduction, '0.00'); ok(l.flags.includes('shortfall:76.04'), `flags ${l.flags}`)
+  eq(l.net, '0.00'); eq(l.advance_deduction, '0.00'); ok(l.flags.includes('shortfall:100.00'), `only the real deduction carries: ${l.flags}`)
   eq(num((await db.query(`select public.hr_advance_balance($1) v`, [shortAdv])).rows[0].v), 300, 'advance waits')
 })
 await t('staff never see a draft', async () => {
@@ -214,18 +215,21 @@ await t('finalized line keeps the old rate after a raise', async () => {
 
 section('Dec 16-31 built and finalized on Dec 30, then Jan 1-15')
 await setToday('2026-12-30')
+// ABS has not timed in yet on the morning of Dec 30, and never does that day.
+await db.exec(`delete from public.attendance_logs where user_id = '${S.ABS}' and work_day = '2026-12-30'`)
 const run2 = await val(ID.acc, `select public.hr_create_run($1, '2026-12-16')`, [T])
 await t('days not reached count present', async () => {
   eq(num((await line(run2, S.P)).absent_days), 0, 'Dec 31 not reached')
+  eq(num((await line(run2, S.ABS)).absent_days), 0, 'today (Dec 30) not reached yet')
   eq((await line(run2, S.P)).daily_rate, '766.77', 'new rate on drafts')
 })
 await t('shortfall carries to the next payroll', async () => {
   const adj = (await db.query(`select * from public.payroll_adjustments where run_id = $1 and user_id = $2 and source = 'carry'`, [run2, S.SHORT])).rows
-  eq(adj.length, 1); eq(adj[0].amount, '76.04')
+  eq(adj.length, 1); eq(adj[0].amount, '100.00')
 })
 await t('paid_off at zero', async () => {
   await as(ID.acc, `select public.hr_finalize_run($1)`, [run2])
-  eq((await db.query(`select assumed_from from public.payroll_runs where id = $1`, [run2])).rows[0].assumed_from.toISOString().slice(0, 10), '2026-12-31')
+  eq((await db.query(`select assumed_from from public.payroll_runs where id = $1`, [run2])).rows[0].assumed_from.toISOString().slice(0, 10), '2026-12-30')
   eq((await db.query(`select status from public.cash_advances where id = $1`, [advId])).rows[0].status, 'paid_off')
 })
 await t('next run corrects the assumed days', async () => {
@@ -233,7 +237,9 @@ await t('next run corrects the assumed days', async () => {
   const run3 = await val(ID.acc, `select public.hr_create_run($1, '2027-01-01')`, [T])
   const l = await line(run3, S.P)
   eq(l.correction_amount, '766.77'); ok(String(l.correction_note).includes('2026-12-31'), l.correction_note)
-  eq(num((await line(run3, S.ABS)).correction_amount), 0, 'others not corrected')
+  eq(num((await line(run3, S.LATE)).correction_amount), 0, 'others not corrected')
+  const a = await line(run3, S.ABS)
+  eq(a.correction_amount, '575.08'); ok(String(a.correction_note).includes('2026-12-30'), a.correction_note)
 })
 await t('mark paid and delete draft', async () => {
   const draft = (await db.query(`select id from public.payroll_runs where period_start = '2027-01-01'`)).rows[0].id
@@ -244,6 +250,18 @@ await t('mark paid and delete draft', async () => {
   await rejects(() => as(ID.acc, `select public.hr_delete_draft($1, '')`, [run3]), /reason/)
   await as(ID.acc, `select public.hr_delete_draft($1, 'test')`, [run3])
   await rejects(() => as(ID.acc, `select public.hr_delete_draft($1, 'x')`, [run1]), /draft/)
+})
+await t('removed staff and staff who left before the cutoff get no line', async () => {
+  await setToday('2027-01-20')
+  await db.exec(`delete from public.tenant_users where user_id = '${S.NOOUT}'`)
+  await as(ID.acc, `select public.hr_save_staff_pay($1, $2, '{"date_left":"2026-12-31"}'::jsonb)`, [T, S.HIRE])
+  const run4 = await val(ID.acc, `select public.hr_create_run($1, '2027-01-01')`, [T])
+  eq(await line(run4, S.NOOUT), undefined, 'removed staff')
+  eq(await line(run4, S.HIRE), undefined, 'left before the cutoff')
+})
+await t('stockman without pay details is listed as not set up', async () => {
+  const run4 = (await db.query(`select id, not_set_up from public.payroll_runs where period_start = '2027-01-01'`)).rows[0]
+  ok(run4.not_set_up.includes(STK), 'stockman listed')
 })
 await t('staff cannot run payroll', async () => {
   await rejects(() => as(S.P, `select public.hr_create_run($1, '2027-01-16')`, [T]), /accounting or admin/)

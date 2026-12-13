@@ -124,4 +124,21 @@ await t('stockman cannot charge; other business sees no tools', async () => {
   eq((await as(ID.acc2, `select count(*)::int n from public.tools`)).rows[0].n, 0)
 })
 
+await t('the stockman role can sign tools out', async () => {
+  const STK = 'b0000000-0000-0000-0000-0000000000c4'
+  await db.exec(`insert into auth.users (id, email) values ('${STK}', 'stk2@pkc.test');
+    insert into public.tenant_users (user_id, tenant_id, role) values ('${STK}', '${T}', 'stockman');`)
+  const ladder = (await as(STK, `insert into public.tools (tenant_id, name, tag_code) values ($1, 'Ladder', 'LAD-1') returning id`, [T])).rows[0].id
+  await signOut(STK, ladder, 'keep')
+})
+await t('one charge per incident; a charge can be cancelled with a reason', async () => {
+  await rejects(() => as(ID.acc, `select public.hr_tool_charge($1, 500, 1, true, $2)`, [coDamaged, `${T}/consents/d.jpg`]), /already charged/)
+  const id = (await db.query(`select id from public.tool_charges where checkout_id = $1`, [coDamaged])).rows[0].id
+  await rejects(() => as(STOCK, `select public.hr_cancel_tool_charge($1, 'typo')`, [id]), /accounting or admin/)
+  await rejects(() => as(ID.acc, `select public.hr_cancel_tool_charge($1, '')`, [id]), /reason/)
+  await as(ID.acc, `select public.hr_cancel_tool_charge($1, 'typed 2000 instead of 200')`, [id])
+  eq(Number((await db.query(`select public.hr_tool_charge_balance($1) v`, [id])).rows[0].v), 0, 'nothing more taken')
+  await as(ID.acc, `select public.hr_tool_charge($1, 200, 1, true, $2)`, [coDamaged, `${T}/consents/e.jpg`])
+})
+
 summary()

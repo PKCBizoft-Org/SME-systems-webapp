@@ -7,7 +7,7 @@ create or replace function public.hr_is_tool_manager(p_tenant uuid)
 returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.tenant_users tu
-                 where tu.user_id = auth.uid() and tu.tenant_id = p_tenant and tu.role in ('admin', 'inventory'));
+                 where tu.user_id = auth.uid() and tu.tenant_id = p_tenant and tu.role in ('admin', 'inventory', 'stockman'));
 $$;
 
 create table if not exists public.tools (
@@ -72,8 +72,13 @@ create table if not exists public.tool_charges (
   consent boolean not null check (consent),
   consent_photo_path text not null,
   created_by uuid,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  cancelled_at timestamptz,
+  cancelled_by uuid,
+  cancel_reason text
 );
+-- One live charge per incident (a cancelled one can be replaced).
+create unique index if not exists tool_charges_one_per_checkout on public.tool_charges (checkout_id) where cancelled_at is null;
 alter table public.tool_charges enable row level security;
 drop policy if exists tool_charges_read on public.tool_charges;
 create policy tool_charges_read on public.tool_charges for select to authenticated
@@ -107,14 +112,14 @@ drop policy if exists hr_files_insert on storage.objects;
 create policy hr_files_insert on storage.objects for insert to authenticated
   with check (bucket_id = 'hr-files' and exists (
     select 1 from public.tenant_users tu
-    where tu.user_id = (select auth.uid()) and tu.tenant_id::text = (storage.foldername(name))[1]));
+    where tu.user_id = (select auth.uid()) and tu.tenant_id::text = (storage.foldername(name))[1] and tu.role <> 'customer'));
 drop policy if exists hr_files_select on storage.objects;
 create policy hr_files_select on storage.objects for select to authenticated
   using (bucket_id = 'hr-files' and (
     owner = (select auth.uid())
     or exists (select 1 from public.tenant_users tu
                where tu.user_id = (select auth.uid()) and tu.tenant_id::text = (storage.foldername(name))[1]
-                 and tu.role in ('admin', 'accounting', 'inventory'))));
+                 and tu.role in ('admin', 'accounting', 'inventory', 'stockman'))));
 
 -- ------------------------------------------------------------------ functions
 create or replace function public.hr_tool_sign_out(p_tool uuid, p_user uuid, p_mode text, p_until date default null)
@@ -133,7 +138,7 @@ begin
   end if;
   if tl.status = 'out' then raise exception 'This tool is already out. Take it back first.'; end if;
   if tl.status <> 'available' then raise exception 'This tool is % and cannot be signed out.', tl.status; end if;
-  if not exists (select 1 from public.tenant_users tu where tu.user_id = p_user and tu.tenant_id = tl.tenant_id) then
+  if not exists (select 1 from public.tenant_users tu where tu.user_id = p_user and tu.tenant_id = tl.tenant_id and tu.role <> 'customer') then
     raise exception 'That person is not staff of this business.';
   end if;
   select coalesce(s.work_end, '17:00') into v_end from public.hr_settings s where s.tenant_id = tl.tenant_id;
@@ -237,6 +242,10 @@ begin
   if p_installments is null or p_installments < 1 or p_installments > 12 then
     raise exception 'Choose 1 to 12 paydays.';
   end if;
+  perform 1 from public.tool_checkouts where id = co.id for update;
+  if exists (select 1 from public.tool_charges c where c.checkout_id = co.id and c.cancelled_at is null) then
+    raise exception 'This incident is already charged. Cancel that charge first to change it.';
+  end if;
   insert into public.tool_charges (tenant_id, checkout_id, user_id, amount, installments, consent, consent_photo_path, created_by)
   values (co.tenant_id, co.id, co.user_id, p_amount, p_installments, true, p_consent_photo, auth.uid())
   returning id into v_id;
@@ -248,9 +257,27 @@ $$;
 create or replace function public.hr_tool_charge_balance(p_charge uuid)
 returns numeric
 language sql stable security definer set search_path = public as $$
-  select c.amount - coalesce((select sum(d.amount) from public.payroll_tool_deductions d
-                              where d.charge_id = c.id and d.finalized), 0)
+  select case when c.cancelled_at is not null then 0
+    else c.amount - coalesce((select sum(d.amount) from public.payroll_tool_deductions d
+                              where d.charge_id = c.id and d.finalized), 0) end
   from public.tool_charges c where c.id = p_charge;
+$$;
+
+-- Cancel a charge entered by mistake: nothing more comes off pay. Amounts already taken
+-- on finalized payslips stay (give them back as an earning on the next payroll if needed).
+create or replace function public.hr_cancel_tool_charge(p_charge uuid, p_reason text)
+returns void
+language plpgsql security definer set search_path = public as $$
+declare c public.tool_charges%rowtype;
+begin
+  select * into c from public.tool_charges where id = p_charge for update;
+  if not found then raise exception 'Charge not found.'; end if;
+  if not public.hr_is_manager(c.tenant_id) then raise exception 'Only accounting or admin staff can cancel a tool charge.'; end if;
+  if c.cancelled_at is not null then raise exception 'This charge is already cancelled.'; end if;
+  if nullif(trim(coalesce(p_reason, '')), '') is null then raise exception 'Give a reason for cancelling the charge.'; end if;
+  update public.tool_charges set cancelled_at = now(), cancelled_by = auth.uid(), cancel_reason = trim(p_reason) where id = c.id;
+  perform public.hr_audit(c.tenant_id, 'tool_charge_cancelled', c.amount::text, trim(p_reason));
+end;
 $$;
 
 create or replace function public.hr_tool_charge_due(p_charge uuid)
@@ -304,16 +331,16 @@ insert into public.feature_routes (route, feature) values
   ('/tools', 'hr'), ('/tool_checkouts', 'hr'), ('/tool_charges', 'hr'), ('/payroll_tool_deductions', 'hr'),
   ('/rpc/hr_tool_sign_out', 'hr'), ('/rpc/hr_tool_return', 'hr'), ('/rpc/hr_tool_explain', 'hr'),
   ('/rpc/hr_tool_charge', 'hr'), ('/rpc/hr_tool_charge_balance', 'hr'), ('/rpc/hr_tool_set_status', 'hr'),
-  ('/rpc/hr_overdue_tools', 'hr')
+  ('/rpc/hr_overdue_tools', 'hr'), ('/rpc/hr_cancel_tool_charge', 'hr')
 on conflict (route) do update set feature = excluded.feature;
 
 revoke execute on function public.hr_is_tool_manager(uuid), public.hr_tool_sign_out(uuid, uuid, text, date),
   public.hr_tool_return(uuid, text, text, text), public.hr_tool_explain(uuid, text),
   public.hr_tool_charge(uuid, numeric, int, boolean, text), public.hr_tool_charge_balance(uuid), public.hr_tool_charge_due(uuid),
-  public.hr_tool_set_status(uuid, text), public.hr_overdue_tools(uuid) from public, anon;
+  public.hr_tool_set_status(uuid, text), public.hr_overdue_tools(uuid), public.hr_cancel_tool_charge(uuid, text) from public, anon;
 grant execute on function public.hr_is_tool_manager(uuid), public.hr_tool_sign_out(uuid, uuid, text, date),
   public.hr_tool_return(uuid, text, text, text), public.hr_tool_explain(uuid, text),
   public.hr_tool_charge(uuid, numeric, int, boolean, text), public.hr_tool_charge_balance(uuid),
-  public.hr_tool_set_status(uuid, text), public.hr_overdue_tools(uuid) to authenticated, service_role;
+  public.hr_tool_set_status(uuid, text), public.hr_overdue_tools(uuid), public.hr_cancel_tool_charge(uuid, text) to authenticated, service_role;
 revoke execute on function public.hr_tool_charge_due(uuid) from authenticated;
 grant execute on function public.hr_tool_charge_due(uuid) to service_role;

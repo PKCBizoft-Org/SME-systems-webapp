@@ -109,6 +109,17 @@ await t('any staff can list names and roles, without pay', async () => {
   await rejects(() => as(ID.acc2, `select * from public.hr_staff_names($1)`, [T]), /not staff/)
 })
 
+await t('stockman is listed; a customer-role member is not staff', async () => {
+  const STK = 'b0000000-0000-0000-0000-0000000000a4', CUST = 'b0000000-0000-0000-0000-0000000000a5'
+  await db.exec(`insert into auth.users (id, email) values ('${STK}', 'stk@pkc.test'), ('${CUST}', 'cust@pkc.test');
+    insert into public.tenant_users (user_id, tenant_id, role) values ('${STK}', '${T}', 'stockman'), ('${CUST}', '${T}', 'customer');`)
+  const rows = (await as(ID.acc, `select user_id from public.hr_staff_list($1)`, [T])).rows
+  ok(rows.some((r) => r.user_id === STK), 'stockman listed')
+  ok(!rows.some((r) => r.user_id === CUST), 'customer not listed')
+  await rejects(() => as(CUST, `select * from public.hr_staff_names($1)`, [T]), /not staff/)
+  await rejects(() => as(ID.acc, `select public.hr_save_staff_pay($1, $2, '{"employment_status":"regular","monthly_rate":1000,"rest_day":0}'::jsonb)`, [T, CUST]), /not staff/)
+})
+
 section('Holidays')
 await t('manager adds a holiday, staff reads it, staff cannot add', async () => {
   await as(ID.acc, `insert into public.hr_holidays (tenant_id, day, name, kind) values ($1, '2026-12-25', 'Christmas', 'regular')`, [T])

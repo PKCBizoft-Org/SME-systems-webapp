@@ -21,7 +21,7 @@ type Checkout = {
   return_photo_path: string | null;
   explanation: string | null;
 };
-type Charge = { id: string; checkout_id: string; amount: string; installments: number };
+type Charge = { id: string; checkout_id: string; amount: string; installments: number; cancelled_at: string | null; cancel_reason: string | null };
 type Person = { user_id: string; name: string; role: string };
 
 const cell = { padding: 8, verticalAlign: "top" } as const;
@@ -29,9 +29,9 @@ const when = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—";
 
 export default function ToolsPage() {
-  const access = useHrAccess(["admin", "accounting", "inventory"]);
+  const access = useHrAccess(["admin", "accounting", "inventory", "stockman"]);
   const tenantId = access.tenantId;
-  const canHandle = access.roles.includes("admin") || access.roles.includes("inventory");
+  const canHandle = ["admin", "inventory", "stockman"].some((r) => access.roles.includes(r));
   const canCharge = access.roles.includes("admin") || access.roles.includes("accounting");
   const [tools, setTools] = useState<Tool[]>([]);
   const [checkouts, setCheckouts] = useState<Checkout[]>([]);
@@ -65,7 +65,7 @@ export default function ToolsPage() {
       const [t, c, ch, p] = await Promise.all([
         hrSupabase.from("tools").select("*").eq("tenant_id", tenantId).order("name"),
         hrSupabase.from("tool_checkouts").select("*").eq("tenant_id", tenantId).order("out_at", { ascending: false }).limit(300),
-        hrSupabase.from("tool_charges").select("id, checkout_id, amount, installments").eq("tenant_id", tenantId),
+        hrSupabase.from("tool_charges").select("id, checkout_id, amount, installments, cancelled_at, cancel_reason").eq("tenant_id", tenantId),
         hrRpc<Person[]>("hr_staff_names", { p_tenant: tenantId }),
       ]);
       if (t.error) throw new Error(t.error.message);
@@ -310,15 +310,33 @@ export default function ToolsPage() {
             <ul style={{ listStyle: "none", padding: 0 }}>
               {incidents.map((c) => {
                 const t = tools.find((x) => x.id === c.tool_id);
-                const charged = charges.find((x) => x.checkout_id === c.id);
+                const charged = charges.find((x) => x.checkout_id === c.id && !x.cancelled_at);
+                const cancelled = charges.filter((x) => x.checkout_id === c.id && x.cancelled_at);
                 return (
                   <li key={c.id} style={{ borderTop: "1px solid rgba(120,220,235,.15)", padding: "10px 0" }}>
                     <strong>{t?.name} {t?.tag_code}</strong> · {c.return_condition} · {names.get(c.user_id) || "Staff"} · {when(c.returned_at)}
                     {c.return_note && <div>Stockman: {c.return_note}</div>}
                     <div>Technician: {c.explanation || <em style={{ opacity: 0.7 }}>no explanation yet</em>}</div>
                     {c.return_photo_path && <button className={styles.tab} onClick={() => void openPhoto(c.return_photo_path as string)}>Photo</button>}
+                    {cancelled.map((x) => (
+                      <div key={x.id} style={{ opacity: 0.7 }}>Cancelled charge {peso(x.amount)}: {x.cancel_reason}</div>
+                    ))}
                     {charged ? (
-                      <div>Charged {peso(charged.amount)} over {charged.installments} payday(s).</div>
+                      <div>
+                        Charged {peso(charged.amount)} over {charged.installments} payday(s).{" "}
+                        {canCharge && (
+                          <button
+                            className={styles.tab}
+                            disabled={busy}
+                            onClick={() => {
+                              const reason = window.prompt("Cancel this charge? Nothing more will come off pay. Amounts on finalized payslips stay. Reason:");
+                              if (reason?.trim()) void act(() => hrRpc("hr_cancel_tool_charge", { p_charge: charged.id, p_reason: reason.trim() }), "Charge cancelled.");
+                            }}
+                          >
+                            Cancel charge
+                          </button>
+                        )}
+                      </div>
                     ) : canCharge ? (
                       chargeFor === c.id ? (
                         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 6 }}>

@@ -245,7 +245,10 @@ begin
   if not (a.user_id = auth.uid() or public.hr_is_manager(a.tenant_id)) then
     raise exception 'You cannot cancel this cash advance.';
   end if;
-  if a.status not in ('requested', 'approved') then
+  if a.status = 'released' and public.hr_is_manager(a.tenant_id)
+     and not exists (select 1 from public.payroll_advance_deductions d where d.advance_id = a.id and d.finalized) then
+    null; -- entered by mistake: no payslip has taken any of it yet
+  elsif a.status not in ('requested', 'approved') then
     raise exception 'This cash advance is already % and cannot be cancelled.', a.status;
   end if;
   update public.cash_advances set status = 'cancelled' where id = a.id;

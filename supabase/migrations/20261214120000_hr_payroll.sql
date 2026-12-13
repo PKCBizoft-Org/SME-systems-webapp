@@ -122,7 +122,7 @@ create or replace function public.hr_attendance_summary(
   p_tenant uuid, p_user uuid, p_from date, p_to date, p_upto date,
   p_rest smallint, p_hired date, p_left date, p_exempt boolean,
   out not_employed integer, out absent date[], out late_minutes integer, out late_days jsonb,
-  out under_minutes integer, out no_timeout date[])
+  out under_minutes integer, out no_timeout date[], out workdays integer)
 language plpgsql stable security definer set search_path = public as $$
 declare
   st public.hr_settings%rowtype;
@@ -137,7 +137,7 @@ declare
   s date;
   a date;
 begin
-  not_employed := 0; absent := '{}'; late_minutes := 0; late_days := '[]'; under_minutes := 0; no_timeout := '{}';
+  not_employed := 0; absent := '{}'; late_minutes := 0; late_days := '[]'; under_minutes := 0; no_timeout := '{}'; workdays := 0;
   select * into st from public.hr_settings where tenant_id = p_tenant;
   if not found then
     st.workdays := '{0,1,2,3,4,5,6}'; st.work_end := '17:00'; st.late_grace_minutes := 0;
@@ -150,6 +150,7 @@ begin
     v_dow := extract(dow from d)::int;
     continue when not (v_dow = any (st.workdays));
     continue when exists (select 1 from public.hr_holidays h where h.tenant_id = p_tenant and h.day = d);
+    if v_dow <> p_rest then workdays := workdays + 1; end if;
     if (p_hired is not null and d < p_hired) or (p_left is not null and d > p_left) then
       if v_dow <> p_rest then not_employed := not_employed + 1; end if;
       continue;
@@ -222,7 +223,7 @@ begin
 
   select coalesce(s.annual_workdays, 313) into v_annual from public.hr_settings s where s.tenant_id = r.tenant_id;
   v_annual := coalesce(v_annual, 313);
-  v_upto := least(r.period_end, v_today);
+  v_upto := least(r.period_end, v_today - 1); -- today is not over yet: it counts as present
   select * into prev from public.payroll_runs
   where tenant_id = r.tenant_id and period_end = r.period_start - 1 and status in ('finalized', 'paid');
 
@@ -230,18 +231,20 @@ begin
   delete from public.payroll_tool_deductions where run_id = r.id;
   delete from public.payroll_adjustments where run_id = r.id and source = 'carry';
   delete from public.payroll_lines l where l.run_id = r.id and not exists (
-    select 1 from public.staff_pay p where p.tenant_id = r.tenant_id and p.user_id = l.user_id
-      and p.payroll_included and p.monthly_rate > 0);
+    select 1 from public.staff_pay p
+    join public.tenant_users tu on tu.tenant_id = p.tenant_id and tu.user_id = p.user_id and tu.role <> 'customer'
+    where p.tenant_id = r.tenant_id and p.user_id = l.user_id and p.payroll_included and p.monthly_rate > 0);
 
   update public.payroll_runs set built_at = now(), not_set_up = coalesce((
     select array_agg(tu.user_id order by tu.user_id) from public.tenant_users tu
-    where tu.tenant_id = r.tenant_id and tu.role in ('admin', 'accounting', 'technician', 'collector', 'inventory')
+    where tu.tenant_id = r.tenant_id and tu.role <> 'customer'
       and not exists (select 1 from public.staff_pay p where p.tenant_id = r.tenant_id and p.user_id = tu.user_id
                         and (p.monthly_rate > 0 or not p.payroll_included))), '{}')
   where id = r.id;
 
   for sp in
     select p.*, up.date_hired from public.staff_pay p
+    join public.tenant_users tu on tu.tenant_id = p.tenant_id and tu.user_id = p.user_id and tu.role <> 'customer'
     left join public.user_profiles up on up.user_id = p.user_id
     where p.tenant_id = r.tenant_id and p.payroll_included and p.monthly_rate > 0
   loop
@@ -249,6 +252,11 @@ begin
     v_base := round(sp.monthly_rate / 2, 2);
     select * into sm from public.hr_attendance_summary(r.tenant_id, sp.user_id, r.period_start, r.period_end, v_upto,
                                                        sp.rest_day, sp.date_hired, sp.date_left, sp.attendance_exempt);
+    -- Not employed on any workday of this cutoff (left before it, or hired after it): no line.
+    if sm.workdays > 0 and sm.not_employed >= sm.workdays then
+      delete from public.payroll_lines where run_id = r.id and user_id = sp.user_id;
+      continue;
+    end if;
 
     insert into public.payroll_lines (run_id, tenant_id, user_id) values (r.id, r.tenant_id, sp.user_id)
     on conflict (run_id, user_id) do nothing;
@@ -262,7 +270,7 @@ begin
     end if;
     if prev.assumed_from is not null and pl.id is not null then
       select * into cm from public.hr_attendance_summary(r.tenant_id, sp.user_id, prev.assumed_from, prev.period_end,
-                                                         least(prev.period_end, v_today), sp.rest_day, sp.date_hired,
+                                                         least(prev.period_end, v_today - 1), sp.rest_day, sp.date_hired,
                                                          sp.date_left, sp.attendance_exempt);
       v_corr := round(cardinality(cm.absent) * pl.daily_rate + pl.daily_rate / 480 * (cm.late_minutes + cm.under_minutes), 2);
       if v_corr > 0 then
@@ -288,6 +296,11 @@ begin
     v_ne := round(sm.not_employed * v_daily, 2);
     v_abs_days := coalesce(v_override, cardinality(sm.absent));
     v_abs := round(v_abs_days * v_daily, 2);
+    -- Absences and days not employed never take more than the half-month salary: no day worked
+    -- means nothing earned, not a debt carried to the next payroll.
+    v_ne := least(v_ne, v_base);
+    if v_abs_days + sm.not_employed >= sm.workdays then v_abs := v_base - v_ne; end if;
+    v_abs := least(v_abs, v_base - v_ne);
     v_late := round(v_daily / 480 * sm.late_minutes, 2);
     v_under := round(v_daily / 480 * sm.under_minutes, 2);
     v_pre := v_base + v_earn - v_ne - v_abs - v_late - v_under - v_corr - v_other;
@@ -451,7 +464,7 @@ begin
   perform public.hr_build_run(r.id); -- today's attendance, not the last build's
   update public.payroll_runs
   set status = 'finalized', finalized_by = auth.uid(), finalized_at = now(),
-      assumed_from = case when v_today < period_end then v_today + 1 end
+      assumed_from = case when v_today <= period_end then v_today end
   where id = r.id;
   update public.payroll_advance_deductions set finalized = true where run_id = r.id;
   update public.payroll_tool_deductions set finalized = true where run_id = r.id;
