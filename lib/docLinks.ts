@@ -66,7 +66,7 @@ export async function loadReceipt(admin: SupabaseClient, paymentId: string): Pro
     admin.from('clients').select('customer_name, account_id, plan_name').eq('id', pay.client_id).maybeSingle(),
     admin.from('tenants').select('name, hotline').eq('id', pay.tenant_id).maybeSingle(),
     pay.billing_id
-      ? admin.from('billing').select('bill_id, billing_period_start, billing_period_end').eq('id', pay.billing_id).maybeSingle()
+      ? admin.from('billing').select('bill_id, bill_date, due_date, billing_period_start, billing_period_end').eq('id', pay.billing_id).maybeSingle()
       : Promise.resolve({ data: null }),
     admin.from('payment_submissions').select('reference_number').eq('payment_id', pay.id).limit(1).maybeSingle(),
     pay.service_request_id
@@ -85,8 +85,8 @@ export async function loadReceipt(admin: SupabaseClient, paymentId: string): Pro
     plan: req?.requested_plan || client?.plan_name || null,
     reference: pay.reference_number || sub?.reference_number || null,
     billRef: bill?.bill_id || null,
-    periodStart: bill?.billing_period_start || null,
-    periodEnd: bill?.billing_period_end || null,
+    periodStart: bill?.bill_date || bill?.billing_period_start || null,
+    periodEnd: bill?.due_date || bill?.billing_period_end || null,
   }
 }
 
@@ -144,8 +144,8 @@ export async function loadStatement(admin: SupabaseClient, billingId: string): P
     status: bill.status,
     billDate: bill.bill_date,
     dueDate: bill.due_date,
-    periodStart: bill.billing_period_start,
-    periodEnd: bill.billing_period_end,
+    periodStart: bill.bill_date || bill.billing_period_start,
+    periodEnd: bill.due_date || bill.billing_period_end,
     customerName: client?.customer_name || null,
     accountId: client?.account_id || null,
     address: client?.address || null,

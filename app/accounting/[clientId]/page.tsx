@@ -1249,9 +1249,9 @@ export default function AccountingCustomerPage() {
                       <tr key={bill.id}>
                         <td>
                           <strong>{bill.bill_id || bill.id.slice(0, 8)}</strong>
-                          {bill.billing_period_start && bill.billing_period_end && (
-                            <small className="bill-note" title="Service period this bill covers">
-                              For {formatDate(bill.billing_period_start)} – {formatDate(bill.billing_period_end)}
+                          {bill.bill_date && bill.due_date && (
+                            <small className="bill-note" title="Billing period: bill date to due date">
+                              {formatDate(bill.bill_date)} – {formatDate(bill.due_date)}
                             </small>
                           )}
                         </td>

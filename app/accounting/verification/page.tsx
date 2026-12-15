@@ -84,6 +84,7 @@ type BillInfo = {
   bill_id: string | null;
   bill_type?: string | null;
   due_date: string | null;
+  bill_date: string | null;
   billing_period_start: string | null;
   billing_period_end: string | null;
   amount: number | null;
@@ -225,7 +226,7 @@ export default function PaymentVerificationPage() {
         billIds.length
           ? supabase
               .from("billing_balances")
-              .select("id, bill_id, bill_type, due_date, billing_period_start, billing_period_end, amount, paid, balance, status")
+              .select("id, bill_id, bill_type, bill_date, due_date, billing_period_start, billing_period_end, amount, paid, balance, status")
               .in("id", billIds)
           : Promise.resolve({ data: [], error: null }),
       ]);
@@ -798,11 +799,11 @@ export default function PaymentVerificationPage() {
                             {bill?.due_date && <em> (due {formatDate(bill.due_date)})</em>}
                           </dd>
                         </div>
-                        {bill?.billing_period_start && bill?.billing_period_end && (
+                        {bill?.bill_date && bill?.due_date && (
                           <div>
                             <dt>Billing period</dt>
                             <dd>
-                              {formatDate(bill.billing_period_start)} – {formatDate(bill.billing_period_end)}
+                              {formatDate(bill.bill_date)} – {formatDate(bill.due_date)}
                             </dd>
                           </div>
                         )}
