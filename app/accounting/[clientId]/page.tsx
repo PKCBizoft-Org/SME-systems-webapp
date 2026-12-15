@@ -78,6 +78,7 @@ type PaymentRecord = {
   payment_date: string | null;
   payment_method: string | null;
   proof_path: string | null;
+  collector_name?: string | null;
 };
 
 type ReminderResult = { type: "success" | "error"; message: string };
@@ -126,7 +127,7 @@ type ProofSubmission = {
 
 const PAYMENT_COLUMNS = `
   id, tenant_id, client_id, billing_id, payment_id, receipt_number,
-  amount_paid, payment_date, payment_method, proof_path
+  amount_paid, payment_date, payment_method, proof_path, collector_name
 `;
 
 
@@ -251,6 +252,9 @@ export default function AccountingCustomerPage() {
   const [recordFor, setRecordFor] = useState<{ bill: BillingRecord; balance: number } | null>(null);
   const [recAmount, setRecAmount] = useState("");
   const [recMethod, setRecMethod] = useState("Cash");
+  // PKC 2026-12-15: the collector who took the money, when the admin records it for them.
+  const [recCollector, setRecCollector] = useState("");
+  const [collectors, setCollectors] = useState<{ id: string; label: string }[]>([]);
   const [recReference, setRecReference] = useState("");
   const [recDate, setRecDate] = useState("");
   const [recMax, setRecMax] = useState("");
@@ -513,11 +517,22 @@ export default function AccountingCustomerPage() {
     setRecSecondary("");
     setRecAmount(balance.toFixed(2));
     setRecMethod("Cash");
+    setRecCollector("");
     setRecReference("");
     setRecNote("");
     setRecDate(phToday());
     setRecMax(phToday());
     setRecWaiting(0);
+    if (!collectors.length) {
+      void (async () => {
+        const { data } = await createClient().auth.getSession();
+        const response = await fetch(`/api/accounting/record-payment?clientId=${encodeURIComponent(clientId ?? "")}`, {
+          headers: { Authorization: `Bearer ${data.session?.access_token ?? ""}` },
+        }).catch(() => null);
+        const json = response?.ok ? await response.json().catch(() => null) : null;
+        if (json?.collectors) setCollectors(json.collectors);
+      })();
+    }
     setRecProof(null);
     setRecProofPath("");
     setRecSameImage(false);
@@ -570,6 +585,7 @@ export default function AccountingCustomerPage() {
           billingId: recordFor.bill.id,
           amount,
           method: recMethod,
+          collectedBy: recCollector || undefined,
           reference: recReference.trim(),
           paidOn: recDate,
           note: recNote.trim(),
@@ -1370,6 +1386,7 @@ export default function AccountingCustomerPage() {
                       <td>
                         <span className="method">
                           {payment.payment_method || "—"}
+                          {payment.collector_name ? <small style={{ display: "block", opacity: 0.75 }}>Collected by {payment.collector_name}</small> : null}
                         </span>
                       </td>
                       <td>
@@ -1710,6 +1727,15 @@ export default function AccountingCustomerPage() {
                   inputMode="decimal"
                   disabled={recBusy}
                 />
+              </label>
+              <label className="field">
+                <span>COLLECTED BY</span>
+                <select value={recCollector} onChange={(e) => setRecCollector(e.target.value)} disabled={recBusy}>
+                  <option value="">Office (no collector)</option>
+                  {collectors.map((c) => (
+                    <option key={c.id} value={c.id}>{c.label}</option>
+                  ))}
+                </select>
               </label>
               <label className="field">
                 <span>HOW THEY PAID</span>

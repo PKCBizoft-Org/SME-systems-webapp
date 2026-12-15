@@ -31,6 +31,8 @@ export async function POST(request: NextRequest) {
   const secondary = typeof body.secondary === 'string' ? body.secondary : ''
   const proofPath = typeof body.proofPath === 'string' ? body.proofPath.trim() : ''
   const allowSameImage = body.allowSameImage === true
+  // PKC 2026-12-15: which collector took the money, when the admin records it for them (label only).
+  const collectedBy = typeof body.collectedBy === 'string' && /^[0-9a-f-]{36}$/i.test(body.collectedBy) ? body.collectedBy : null
 
   if (!billingId) return NextResponse.json({ error: 'Choose the bill this payment is for.' }, { status: 400 })
   if (!METHODS.includes(method)) return NextResponse.json({ error: 'Choose how the customer paid.' }, { status: 400 })
@@ -48,6 +50,11 @@ export async function POST(request: NextRequest) {
 
   if (!(await hasTenantRole(caller, bill.tenant_id, ['admin', 'accounting']))) {
     return NextResponse.json({ error: 'Only accounting or admin staff can record payments.' }, { status: 403 })
+  }
+  if (collectedBy) {
+    const { data: collector } = await caller.admin.from('tenant_users').select('user_id')
+      .eq('tenant_id', bill.tenant_id).eq('user_id', collectedBy).eq('role', 'collector').maybeSingle()
+    if (!collector) return NextResponse.json({ error: 'Pick a collector of this business.' }, { status: 400 })
   }
 
   // The photo must be one this staff member just uploaded for this customer.
@@ -125,6 +132,21 @@ export async function POST(request: NextRequest) {
     reference?: string
   }
 
+  // The collector who took the money (label only; the payment is already counted).
+  if (collectedBy && result.payment_uuid) {
+    const { data: label } = await caller.admin.rpc('trusted_staff_label', { p_user: collectedBy })
+    const { error: collectorError } = await caller.admin
+      .from('payments')
+      .update({ collected_by: collectedBy, collector_name: (label as string | null) ?? null })
+      .eq('id', result.payment_uuid)
+    if (collectorError) console.error('Saving the collector on the payment failed:', collectorError)
+    else
+      await caller.admin.from('audit_log').insert({
+        tenant_id: bill.tenant_id, client_id: bill.client_id, changed_by_email: caller.user.email || 'Unknown',
+        field_name: 'payment_collected_by', old_value: result.receipt_number ?? '', new_value: (label as string | null) ?? collectedBy,
+      })
+  }
+
   // Keep the photo with the payment. The payment is already recorded; a failure here is logged, not undone.
   if (proofPath && result.payment_uuid) {
     const { error: proofError } = await caller.admin
@@ -171,4 +193,25 @@ export async function POST(request: NextRequest) {
     : false
 
   return NextResponse.json({ ok: true, result, emailed, texted })
+}
+
+// The collectors of the customer's business, for the "Collected by" choice on Record payment.
+export async function GET(request: NextRequest) {
+  const caller = await getCaller(request)
+  if (!caller) return NextResponse.json({ error: 'Your session is invalid or expired.' }, { status: 401 })
+  const clientId = request.nextUrl.searchParams.get('clientId') || ''
+  const { data: client } = await caller.admin.from('clients').select('tenant_id').eq('id', clientId).maybeSingle()
+  if (!client || !(await hasTenantRole(caller, client.tenant_id, ['admin', 'accounting']))) {
+    return NextResponse.json({ error: 'Not allowed.' }, { status: 403 })
+  }
+  const { data: rows } = await caller.admin.from('tenant_users').select('user_id')
+    .eq('tenant_id', client.tenant_id).eq('role', 'collector')
+  const collectors = await Promise.all(
+    (rows ?? []).map(async (r) => {
+      const { data: label } = await caller.admin.rpc('trusted_staff_label', { p_user: r.user_id })
+      return { id: r.user_id as string, label: (label as string | null) ?? 'Collector' }
+    }),
+  )
+  collectors.sort((a, b) => a.label.localeCompare(b.label))
+  return NextResponse.json({ collectors })
 }
