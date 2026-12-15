@@ -35,6 +35,7 @@ type Client = {
   user_id: string | null;
   referral_code: string | null;
   billing_cycle: string | null;
+  billing_schedule: string | null;
   billing_day: number | null;
   due_day: number | null;
   disconnect_day: number | null;
@@ -87,7 +88,7 @@ const CLIENT_COLUMNS = `
   id, tenant_id, customer_name, install_date, plan_name, area,
   installation_status, account_status, account_id, mobile_number,
   pppoe_name, map_location, technicians, latitude, longitude,
-  user_id, referral_code, billing_cycle, billing_day, due_day,
+  user_id, referral_code, billing_cycle, billing_schedule, billing_day, due_day,
   disconnect_day, terminate_day, email, birth_date, gender, address
 `;
 
@@ -207,6 +208,7 @@ export default function AccountingPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [areaFilter, setAreaFilter] = useState("All");
+  const [scheduleFilter, setScheduleFilter] = useState("All");
   const [sortBy, setSortBy] = useState("balance");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -437,7 +439,8 @@ export default function AccountingPage() {
 
       return matchesSearch
         && (statusFilter === "All" || client.account_status === statusFilter)
-        && (areaFilter === "All" || client.area === areaFilter);
+        && (areaFilter === "All" || client.area === areaFilter)
+        && (scheduleFilter === "All" || (client.billing_schedule || "end_of_month") === scheduleFilter);
     });
 
     return rows.sort((a, b) => {
@@ -448,7 +451,7 @@ export default function AccountingPage() {
       if (sortBy === "open") return (sb?.open || 0) - (sa?.open || 0);
       return (sb?.balance || 0) - (sa?.balance || 0);
     });
-  }, [clients, search, statusFilter, areaFilter, sortBy, clientStats]);
+  }, [clients, search, statusFilter, areaFilter, scheduleFilter, sortBy, clientStats]);
 
   const selectedClient = useMemo(
     () => clients.find((client) => client.id === selectedClientId) || null,
@@ -613,6 +616,7 @@ export default function AccountingPage() {
               <label className="search"><span>⌕</span><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, account, mobile, plan…" /></label>
               <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}><option>All</option><option>Active</option><option>Suspended</option><option>Inactive</option></select>
               <select value={areaFilter} onChange={(e) => setAreaFilter(e.target.value)}><option>All areas</option>{areas.map((area) => <option key={area}>{area}</option>)}</select>
+              <select aria-label="Billing schedule" value={scheduleFilter} onChange={(e) => setScheduleFilter(e.target.value)}><option value="All">All schedules</option><option value="mid_month">Mid-month (15th)</option><option value="end_of_month">End of month</option></select>
               <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}><option value="balance">Highest balance</option><option value="overdue">Highest overdue</option><option value="open">Most open bills</option><option value="name">Name A–Z</option></select>
             </div>
 

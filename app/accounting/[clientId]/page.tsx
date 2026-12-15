@@ -1110,7 +1110,6 @@ export default function AccountingCustomerPage() {
                       const sched = scheduleSummary(client.billing_schedule, client.billing_day, client.due_day, client.install_date);
                       return (
                         <>
-                          <Detail label="Cycle" value={client.billing_cycle || "Monthly"} />
                           <div className="detail">
                             <span>Schedule</span>
                             <select
@@ -1234,7 +1233,6 @@ export default function AccountingCustomerPage() {
                     <th>Grace until</th>
                     <th>Disconnect</th>
                     <th>Terminate</th>
-                    <th>Billing period</th>
                     <th className="right">Amount</th>
                     <th className="right">Balance</th>
                     <th>Status</th>
@@ -1251,6 +1249,11 @@ export default function AccountingCustomerPage() {
                       <tr key={bill.id}>
                         <td>
                           <strong>{bill.bill_id || bill.id.slice(0, 8)}</strong>
+                          {bill.billing_period_start && bill.billing_period_end && (
+                            <small className="bill-note" title="Service period this bill covers">
+                              For {formatDate(bill.billing_period_start)} – {formatDate(bill.billing_period_end)}
+                            </small>
+                          )}
                         </td>
                         <td>{bill.bill_type || "—"}</td>
                         <td>{formatDate(bill.bill_date)}</td>
@@ -1258,11 +1261,6 @@ export default function AccountingCustomerPage() {
                         <td>{formatDate(bill.grace_until)}</td>
                         <td>{formatDate(bill.disconnect_date)}</td>
                         <td>{formatDate(bill.terminate_date)}</td>
-                        <td>
-                          {bill.billing_period_start && bill.billing_period_end
-                            ? `${formatDate(bill.billing_period_start)} – ${formatDate(bill.billing_period_end)}`
-                            : "—"}
-                        </td>
                         <td className="right">{formatPeso(amount)}</td>
                         <td className="right balance">{formatPeso(balance)}</td>
                         <td>
@@ -1313,7 +1311,7 @@ export default function AccountingCustomerPage() {
                   })}
                   {filteredBills.length === 0 && (
                     <tr>
-                      <td colSpan={12} className="empty">
+                      <td colSpan={11} className="empty">
                         No billing records found.
                       </td>
                     </tr>
@@ -1838,6 +1836,7 @@ const styles = `
 /* ---- record payment ---- */
 .row-action{padding:6px 10px;border:1px solid #1b3b50;border-radius:8px;background:#091923;color:#5cb9f7;font-size:13px;font-weight:900;cursor:pointer;white-space:nowrap}
 .row-action:hover{background:#0c2b45}
+.bill-note{display:block;margin-top:3px;color:#6f8796;font-size:12px;font-weight:600;white-space:nowrap}
 .flash{margin-top:12px;padding:12px 14px;border:1px solid #1a5c47;border-radius:10px;background:#092219;color:#54d99b;font-size:12px;line-height:1.5}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 4px}
 .field input,.field select{width:100%;height:40px;padding:0 11px;border:1px solid #1d333e;border-radius:9px;outline:none;background:#050b0f;color:#d8e6ed;font:12px/1.4 inherit}
