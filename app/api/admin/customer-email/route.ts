@@ -32,6 +32,12 @@ export async function POST(request: NextRequest) {
     const { data: target } = await db.auth.admin.getUserById(client.user_id)
     const current = target?.user?.email?.toLowerCase() ?? ''
     if (current !== email) {
+      // One business must not change a login another business also uses.
+      const { count: otherBusiness } = await db.from('clients').select('id', { count: 'exact', head: true })
+        .eq('user_id', client.user_id).neq('tenant_id', client.tenant_id)
+      if (otherBusiness) {
+        return bad('This login is also a customer of another business, so only the customer can change its email (in the app).', 403)
+      }
       // A staff or platform login is not changed from a customer page.
       const [{ count: staff }, { count: platform }] = await Promise.all([
         db.from('tenant_users').select('user_id', { count: 'exact', head: true }).eq('user_id', client.user_id),
@@ -45,7 +51,7 @@ export async function POST(request: NextRequest) {
       loginChanged = true
     }
     // Every line of this login shows the same email.
-    const { error } = await db.from('clients').update({ email }).eq('user_id', client.user_id)
+    const { error } = await db.from('clients').update({ email }).eq('user_id', client.user_id).eq('tenant_id', client.tenant_id)
     if (error) return bad(error.message)
   } else {
     const { error } = await db.from('clients').update({ email: email || null }).eq('id', clientId)
