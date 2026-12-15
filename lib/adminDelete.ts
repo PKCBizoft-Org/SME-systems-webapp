@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabaseClient'
 // admin password, and lets the server do the delete (/api/admin/delete).
 // Resolves with the server's answer, or null when the admin cancels.
 export type DeleteKind = 'customer' | 'restore_customer' | 'site_photo' | 'repair' | 'kit' | 'item' | 'staff' | 'phrase' | 'bill'
-export type DeleteResult = { ok: true; result?: string } | null
+export type DeleteResult = { ok: true; result?: string; emailFreed?: string | null; loginBack?: string | null } | null
 
 export function adminDelete(opts: {
   kind: DeleteKind
@@ -99,7 +99,7 @@ export function adminDelete(opts: {
           ok.textContent = opts.confirmLabel || 'Delete'
           return
         }
-        close({ ok: true, result: result?.result })
+        close({ ok: true, result: result?.result, emailFreed: result?.emailFreed ?? null, loginBack: result?.loginBack ?? null })
       } catch {
         err.textContent = 'No connection. Try again.'
         ok.disabled = false

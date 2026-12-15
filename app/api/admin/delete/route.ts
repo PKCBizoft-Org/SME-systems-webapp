@@ -28,10 +28,12 @@ export async function POST(request: NextRequest) {
   let tenantId = ''
   let clientId: string | null = null
   let label = ''
+  let customerUserId: string | null = null
   if (kind === 'customer' || kind === 'restore_customer') {
-    const { data } = await db.from('clients').select('tenant_id, account_id').eq('id', id).maybeSingle()
+    const { data } = await db.from('clients').select('tenant_id, account_id, user_id').eq('id', id).maybeSingle()
     tenantId = data?.tenant_id ?? ''
     label = data?.account_id ?? ''
+    customerUserId = data?.user_id ?? null
   } else if (kind === 'site_photo' || kind === 'repair') {
     const table = kind === 'site_photo' ? 'client_site_photos' : 'repair_records'
     const { data } = await db.from(table).select('client_id').eq('id', id).maybeSingle()
@@ -81,11 +83,59 @@ export async function POST(request: NextRequest) {
     })
   }
 
+  // PKC 2026-12-15: removing a customer frees their email, so it can sign up again.
+  // The login is NOT deleted (that would also delete their payment proofs): its email is
+  // renamed to a dead address and sign-in is blocked. Only when the login is nothing else:
+  // no other active line, not staff, not a platform admin.
+  const DEAD_DOMAIN = '@removed.invalid'
+  const freeCustomerLogin = async (userId: string, recordKept: boolean): Promise<string | null> => {
+    const [{ count: lines }, { count: staff }, { count: platform }] = await Promise.all([
+      db.from('clients').select('id', { count: 'exact', head: true }).eq('user_id', userId).is('removed_at', null),
+      db.from('tenant_users').select('user_id', { count: 'exact', head: true }).eq('user_id', userId),
+      db.from('platform_admins').select('user_id', { count: 'exact', head: true }).eq('user_id', userId),
+    ])
+    if (lines || staff || platform) return null
+    const { data: target } = await db.auth.admin.getUserById(userId)
+    const oldEmail = target?.user?.email ?? ''
+    if (!oldEmail || oldEmail.endsWith(DEAD_DOMAIN)) return null
+    const { error } = await db.auth.admin.updateUserById(userId, {
+      email: `removed-${userId}${DEAD_DOMAIN}`,
+      email_confirm: true,
+      ban_duration: '876000h',
+    })
+    if (error) {
+      console.error('freeing customer email failed:', error.message)
+      return null
+    }
+    await db.from('audit_log').insert({
+      tenant_id: tenantId, client_id: recordKept ? id : null, changed_by_email: actorEmail,
+      field_name: 'login_email_freed', old_value: oldEmail, new_value: 'Email freed, sign-in blocked',
+    })
+    return oldEmail
+  }
+  // Restoring gives the old email and sign-in back, unless someone signed up with it since.
+  const restoreCustomerLogin = async (userId: string): Promise<'restored' | 'email_taken' | null> => {
+    const { data: target } = await db.auth.admin.getUserById(userId)
+    if (!target?.user?.email?.endsWith(DEAD_DOMAIN)) return null
+    const { data: freed } = await db.from('audit_log').select('old_value').eq('client_id', id)
+      .eq('field_name', 'login_email_freed').order('changed_at', { ascending: false }).limit(1).maybeSingle()
+    const oldEmail = freed?.old_value
+    if (!oldEmail) return null
+    const { error } = await db.auth.admin.updateUserById(userId, { email: oldEmail, email_confirm: true, ban_duration: 'none' })
+    if (error) return 'email_taken'
+    await db.from('audit_log').insert({
+      tenant_id: tenantId, client_id: id, changed_by_email: actorEmail,
+      field_name: 'login_email_restored', old_value: '', new_value: oldEmail,
+    })
+    return 'restored'
+  }
+
   switch (kind) {
     case 'customer': {
       const { data, error } = await db.rpc('admin_remove_client_as', { p_actor: caller.user.id, p_client: id })
       if (error) return bad(error.message)
-      return NextResponse.json({ ok: true, result: data, label })
+      const emailFreed = customerUserId ? await freeCustomerLogin(customerUserId, data !== 'deleted') : null
+      return NextResponse.json({ ok: true, result: data, label, emailFreed })
     }
     case 'bill': {
       // Refuses bills that already have a payment or a sent payment (use Waive for those).
@@ -96,7 +146,8 @@ export async function POST(request: NextRequest) {
     case 'restore_customer': {
       const { error } = await db.rpc('admin_restore_client_as', { p_actor: caller.user.id, p_client: id })
       if (error) return bad(error.message)
-      return NextResponse.json({ ok: true })
+      const loginBack = customerUserId ? await restoreCustomerLogin(customerUserId) : null
+      return NextResponse.json({ ok: true, loginBack })
     }
     case 'site_photo': {
       const { data: photo } = await db.from('client_site_photos').select('storage_path').eq('id', id).maybeSingle()

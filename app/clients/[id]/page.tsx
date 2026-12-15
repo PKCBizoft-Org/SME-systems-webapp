@@ -43,6 +43,7 @@ type Client = {
   disconnection_flag?: boolean | null;
   account_id: string;
   mobile_number: string;
+  email?: string | null;
   pppoe_name: string;
   map_location: string;
   technicians: string;
@@ -426,10 +427,28 @@ export default function ClientDetailPage() {
       const actorEmail = userData.user?.email || null;
       const changedAtStarted = new Date().toISOString();
 
-      const { error: saveError } = await supabase
-        .from("clients")
-        .update({ [field]: value })
-        .eq("id", id);
+      // Email goes through the server: it is also the customer's app sign-in.
+      let saveError: { message: string } | null = null;
+      if (field === "email") {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const response = await fetch("/api/admin/customer-email", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${sessionData.session?.access_token ?? ""}`,
+          },
+          body: JSON.stringify({ clientId: id, email: value ?? "" }),
+        }).catch(() => null);
+        const result = response ? await response.json().catch(() => ({})) : {};
+        if (!response) saveError = { message: "No connection. Try again." };
+        else if (!response.ok) saveError = { message: result?.error || "Could not save the email." };
+      } else {
+        const { error } = await supabase
+          .from("clients")
+          .update({ [field]: value })
+          .eq("id", id);
+        saveError = error;
+      }
 
       if (saveError) {
         setClient((current) =>
@@ -1003,10 +1022,11 @@ export default function ClientDetailPage() {
       id: client.id,
       title: `Remove ${client.account_id ?? "this customer"}?`,
       message:
-        "If this record has no bills or payments (for example a duplicate), it is deleted for good. Otherwise it is removed: hidden from lists, billing stops, and its history is kept so an admin can restore it.",
+        "If this record has no bills or payments (for example a duplicate), it is deleted for good. Otherwise it is removed: hidden from lists, billing stops, and its history is kept so an admin can restore it. The registered email is freed so it can be used to sign up again (unless the same login has another active line).",
       confirmLabel: "Remove",
     });
     if (!done) return;
+    if (done.emailFreed) window.alert(`${done.emailFreed} is free again. It can be used to sign up.`);
     if (done.result === "deleted") router.push("/clients");
     else window.location.reload();
   };
@@ -1016,9 +1036,11 @@ export default function ClientDetailPage() {
       kind: "restore_customer",
       id: client.id,
       title: `Restore ${client.account_id ?? "this customer"}?`,
-      message: "The customer shows in lists again. Their status stays Terminated / Inactive until you change it.",
+      message: "The customer shows in lists again. Their status stays Terminated / Inactive until you change it. If their email was freed, it is given back unless someone signed up with it since.",
       confirmLabel: "Restore",
     });
+    if (done?.loginBack === "email_taken")
+      window.alert("Restored, but their old email is now used by another account. Set a new email for this customer under Email.");
     if (done) window.location.reload();
   };
 
@@ -1371,6 +1393,19 @@ export default function ClientDetailPage() {
                 saveStatus={fieldSaveStatus.mobile_number}
                 onChange={(value) => saveClientField("mobile_number", value)}
               />
+              {isAdmin ? (
+                <EditableField
+                  label="Email"
+                  value={client.email ?? ""}
+                  inputMode="email"
+                  saveStatus={fieldSaveStatus.email}
+                  onChange={(value) => saveClientField("email", value.trim().toLowerCase() || null)}
+                />
+              ) : (
+                <ReadOnlyFields.Provider value={true}>
+                  <EditableField label="Email" value={client.email ?? ""} onChange={() => {}} />
+                </ReadOnlyFields.Provider>
+              )}
               <EditableField
                 label="Service Area"
                 value={client.area}
