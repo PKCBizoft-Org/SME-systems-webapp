@@ -98,10 +98,12 @@ export async function POST(request: NextRequest) {
     const { data: target } = await db.auth.admin.getUserById(userId)
     const oldEmail = target?.user?.email ?? ''
     if (!oldEmail || oldEmail.endsWith(DEAD_DOMAIN)) return null
+    // The old email is kept in app_metadata (only the server can write it) for a restore.
     const { error } = await db.auth.admin.updateUserById(userId, {
       email: `removed-${userId}${DEAD_DOMAIN}`,
       email_confirm: true,
       ban_duration: '876000h',
+      app_metadata: { ...(target?.user?.app_metadata ?? {}), freed_email: oldEmail },
     })
     if (error) {
       console.error('freeing customer email failed:', error.message)
@@ -117,11 +119,14 @@ export async function POST(request: NextRequest) {
   const restoreCustomerLogin = async (userId: string): Promise<'restored' | 'email_taken' | null> => {
     const { data: target } = await db.auth.admin.getUserById(userId)
     if (!target?.user?.email?.endsWith(DEAD_DOMAIN)) return null
-    const { data: freed } = await db.from('audit_log').select('old_value').eq('client_id', id)
-      .eq('field_name', 'login_email_freed').order('changed_at', { ascending: false }).limit(1).maybeSingle()
-    const oldEmail = freed?.old_value
+    // Only a login this removal flow freed is given back (freed_email is server-written).
+    const meta = { ...(target.user.app_metadata ?? {}) } as Record<string, unknown>
+    const oldEmail = typeof meta.freed_email === 'string' ? meta.freed_email : ''
     if (!oldEmail) return null
-    const { error } = await db.auth.admin.updateUserById(userId, { email: oldEmail, email_confirm: true, ban_duration: 'none' })
+    delete meta.freed_email
+    const { error } = await db.auth.admin.updateUserById(userId, {
+      email: oldEmail, email_confirm: true, ban_duration: 'none', app_metadata: meta,
+    })
     if (error) return 'email_taken'
     await db.from('audit_log').insert({
       tenant_id: tenantId, client_id: id, changed_by_email: actorEmail,
