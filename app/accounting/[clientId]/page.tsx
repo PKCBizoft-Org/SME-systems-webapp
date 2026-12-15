@@ -1716,6 +1716,9 @@ export default function AccountingCustomerPage() {
                 <select value={recMethod} onChange={(e) => setRecMethod(e.target.value)} disabled={recBusy}>
                   <option>Cash</option>
                   <option>GCash</option>
+                  <option>Maya</option>
+                  <option>GoTyme</option>
+                  <option>BPI</option>
                   <option>Bank Transfer</option>
                 </select>
               </label>

@@ -9,7 +9,7 @@ import { textCustomer } from '@/lib/billingSms'
 // Same rule as verifying a payment: large amounts need the secondary password again.
 const SECONDARY_THRESHOLD = Number(process.env.APPROVAL_SECONDARY_THRESHOLD || 1500)
 
-const METHODS = ['Cash', 'GCash', 'Bank Transfer']
+const METHODS = ['Cash', 'GCash', 'Maya', 'GoTyme', 'BPI', 'Bank Transfer']
 
 // Accounting records a payment the customer made in person (cash at the office,
 // a collector, a transfer sent straight to Accounting). Customers' own app
