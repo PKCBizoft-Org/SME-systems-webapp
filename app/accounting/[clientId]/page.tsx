@@ -144,6 +144,13 @@ function phToday() {
   return new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10);
 }
 
+// A YYYY-MM-DD date moved by some days.
+function addDaysIso(iso: string, days: number) {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 function amountOf(bill: BillingRecord) {
   return Number(
     bill.final_amount ?? bill.amount_due ?? bill.original_amount ?? 0,
@@ -659,7 +666,7 @@ export default function AccountingCustomerPage() {
     const amount = Number(addAmount.replace(/,/g, ""));
     if (!Number.isFinite(amount) || amount <= 0) return setAddError("Enter the amount.");
     if (addType === "Adjustment" && !addNote.trim()) return setAddError("Say what the adjustment is for.");
-    if (addBillDate && addBillDate > phToday()) return setAddError("The bill date cannot be in the future.");
+    if (addBillDate && addBillDate > addDaysIso(phToday(), 62)) return setAddError("The bill date can be at most 2 months ahead.");
     if (addBillDate && addDue && addBillDate > addDue) return setAddError("The bill date cannot be after the due date.");
 
     const { data } = await supabase.auth.getSession();
@@ -1627,7 +1634,7 @@ export default function AccountingCustomerPage() {
                 <input
                   type="date"
                   value={addBillDate}
-                  max={phToday()}
+                  max={addDaysIso(phToday(), 62)}
                   onChange={(e) => setAddBillDate(e.target.value)}
                   disabled={addBusy}
                 />
@@ -1649,7 +1656,7 @@ export default function AccountingCustomerPage() {
             </div>
             <p style={{ margin: "-4px 20px 16px", opacity: 0.7, fontSize: 14 }}>
               {addType === "Monthly"
-                ? "The bill covers the month of its due date (left blank: this month, due at the end of it). The nightly job will not bill that month again."
+                ? "The bill covers the month of its due date (left blank: the bill date's month, due at the end of it). The nightly job will not bill that month again. For an advance payment, date the bill in the coming month (e.g. Jan 1)."
                 : "Left blank, it is due at the end of the month, and never less than 7 days from today."}{" "}
               Grace period, disconnection and termination follow the same days as a monthly bill.
             </p>
