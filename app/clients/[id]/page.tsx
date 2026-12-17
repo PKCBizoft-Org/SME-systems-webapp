@@ -17,6 +17,7 @@ import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabaseClient";
 import AdminReferrerBox from "@/app/components/AdminReferrerBox";
 import LinesBox from "./LinesBox";
+import RouterBox from "./RouterBox";
 import { adminDelete } from "@/lib/adminDelete";
 import { ClientMaterials } from "../../components/ClientMaterials";
 import { formatDate, formatPeso } from "@/lib/format";
@@ -1339,6 +1340,7 @@ export default function ClientDetailPage() {
         )}
 
         <LinesBox clientId={client.id} />
+        <RouterBox clientId={client.id} tenantId={client.tenant_id ?? null} />
 
         <nav className="recordTabs" role="tablist" aria-label="Customer record sections">
           {(

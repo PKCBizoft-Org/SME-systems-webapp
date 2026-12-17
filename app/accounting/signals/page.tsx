@@ -29,6 +29,8 @@ const KIND_LABEL: Record<string, string> = {
   command_needs_review: "Network command needs review",
   command_failed: "Network command failed",
   gateway_quiet: "Gateway stopped responding",
+  router_profile_missing: "Plan has no router profile",
+  router_drift: "Router does not match the records",
 };
 
 export default function SignalsPage() {
@@ -142,6 +144,11 @@ export default function SignalsPage() {
                   <span style={{ marginLeft: "auto", color: "#6b7280", fontSize: 12 }}>{formatDate(s.created_at)}</span>
                 </div>
                 <div style={{ fontSize: 14, color: "#374151" }}>{s.summary}</div>
+                {s.kind === "router_profile_missing" && (
+                  <Link href="/accounting/network" style={{ fontSize: 13, display: "inline-block", marginTop: 6 }}>
+                    Map the plan in Network settings →
+                  </Link>
+                )}
                 {s.entity_type === "payment_submission" && (
                   <Link href="/accounting/verification" style={{ fontSize: 13, display: "inline-block", marginTop: 6 }}>
                     Review this payment →
