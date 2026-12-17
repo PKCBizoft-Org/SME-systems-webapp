@@ -13,25 +13,25 @@
 
 create table if not exists public.network_sites (
   id uuid primary key default gen_random_uuid(),
-  tenant_id uuid references public.tenants(id),
-  name text,
-  created_at timestamptz default now(),
+  tenant_id uuid not null references public.tenants(id),
+  name text not null,
+  created_at timestamptz not null default now(),
   unique (tenant_id, name)
 );
 
 create table if not exists public.network_devices (
   id uuid primary key default gen_random_uuid(),
-  tenant_id uuid references public.tenants(id),
-  site_id uuid references public.network_sites(id),
-  name text,
-  device_type text check (device_type = any (array['mikrotik', 'olt'])),
+  tenant_id uuid not null references public.tenants(id),
+  site_id uuid not null references public.network_sites(id),
+  name text not null,
+  device_type text not null check (device_type = any (array['mikrotik', 'olt'])),
   host text,                       -- address the gateway uses (VPS hub: the WireGuard overlay IP)
   parent_device_id uuid references public.network_devices(id),
   credentials_ref text,            -- label only; the real login lives on the gateway, never in the DB
-  status text default 'unknown',
+  status text not null default 'unknown',
   last_seen_at timestamptz,
-  created_at timestamptz default now(),
-  monitored boolean default false,
+  created_at timestamptz not null default now(),
+  monitored boolean not null default false,
   last_sync_at timestamptz,
   unique (tenant_id, name)
 );
@@ -39,33 +39,33 @@ create table if not exists public.network_devices (
 -- One row per gateway login. The login is scoped to ONE site of ONE business.
 create table if not exists public.gateway_accounts (
   user_id uuid primary key references auth.users(id) on delete cascade,
-  tenant_id uuid references public.tenants(id),
-  site_id uuid references public.network_sites(id),
-  created_at timestamptz default now()
+  tenant_id uuid not null references public.tenants(id),
+  site_id uuid not null references public.network_sites(id),
+  created_at timestamptz not null default now()
 );
 
 create table if not exists public.plan_profile_map (
-  device_id uuid references public.network_devices(id) on delete cascade,
-  plan_id uuid references public.internet_plans(id),
-  profile_name text,
+  device_id uuid not null references public.network_devices(id) on delete cascade,
+  plan_id uuid not null references public.internet_plans(id),
+  profile_name text not null,
   primary key (device_id, plan_id)
 );
 
 create table if not exists public.device_commands (
   id uuid primary key default gen_random_uuid(),
-  tenant_id uuid references public.tenants(id),
-  device_id uuid references public.network_devices(id),
-  client_service_id uuid references public.client_services(id),
-  username text,
-  action text,
+  tenant_id uuid not null references public.tenants(id),
+  device_id uuid not null references public.network_devices(id),
+  client_service_id uuid not null references public.client_services(id),
+  username text not null,
+  action text not null,
   desired_profile text,
-  request_id uuid unique,
-  status text default 'pending',
-  attempts integer default 0,
-  next_try_at timestamptz default now(),
+  request_id uuid not null unique,
+  status text not null default 'pending',
+  attempts integer not null default 0,
+  next_try_at timestamptz not null default now(),
   last_error text,
-  created_by uuid default auth.uid(),
-  created_at timestamptz default now(),
+  created_by uuid not null default auth.uid(),
+  created_at timestamptz not null default now(),
   started_at timestamptz,
   finished_at timestamptz
 );
