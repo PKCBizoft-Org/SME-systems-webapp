@@ -10,6 +10,7 @@
 // device + plan + group_code; this helper just forwards the chosen profile string.)
 //
 // Command model (matches the device_commands CHECK constraints):
+//   create         -> desired_profile = the line's plan profile (provision a new secret)
 //   suspend        -> desired_profile = 'Reminder'  (walled-garden)
 //   reconnect      -> desired_profile = the line's plan profile
 //   change_profile -> desired_profile = the chosen plan's profile
@@ -17,11 +18,12 @@
 
 import { createClient } from "./supabaseClient";
 
-export type LineAction = "suspend" | "reconnect" | "change_profile" | "disconnect";
+export type LineAction = "create" | "suspend" | "reconnect" | "change_profile" | "disconnect";
 
 export const REMINDER_PROFILE = "Reminder";
 
 export const ACTION_LABELS: Record<LineAction, string> = {
+  create: "Provision line",
   suspend: "Suspend",
   reconnect: "Reconnect",
   change_profile: "Change plan",

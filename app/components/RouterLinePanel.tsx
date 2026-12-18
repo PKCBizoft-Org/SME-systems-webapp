@@ -58,8 +58,10 @@ export default function RouterLinePanel({
 }) {
   const [lines, setLines] = useState<ServiceRow[]>([]);
   const [devices, setDevices] = useState<Record<string, DeviceRow>>({});
+  const [deviceList, setDeviceList] = useState<DeviceRow[]>([]); // the business's routers, for assigning a line
   const [plansByDevice, setPlansByDevice] = useState<Record<string, PlanOption[]>>({});
   const [commands, setCommands] = useState<CommandRow[]>([]);
+  const [secretKeys, setSecretKeys] = useState<Set<string>>(new Set()); // `${device_id}|${username}` that already exist on a router
   const [picked, setPicked] = useState<Record<string, string>>({}); // serviceId -> plan_id
   const [busy, setBusy] = useState<string | null>(null); // serviceId being acted on
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -84,20 +86,32 @@ export default function RouterLinePanel({
     const services = (svc || []) as ServiceRow[];
     setLines(services);
 
-    const deviceIds = Array.from(
-      new Set(services.map((s) => s.device_id).filter(Boolean) as string[])
-    );
+    const tid = tenantId || services[0]?.tenant_id || null;
     const serviceIds = services.map((s) => s.id);
 
-    if (deviceIds.length) {
-      const [{ data: dev }, { data: maps }] = await Promise.all([
-        supabase.from("network_devices").select("id, name, status").in("id", deviceIds),
-        supabase.from("plan_profile_map").select("device_id, plan_id, group_code, profile_name").in("device_id", deviceIds),
-      ]);
-      const devMap: Record<string, DeviceRow> = {};
-      for (const d of (dev || []) as DeviceRow[]) devMap[d.id] = d;
-      setDevices(devMap);
+    // The business's routers (MikroTik cores) — so an unlinked line can be assigned one,
+    // not just the ones already referenced by a line.
+    let deviceRows: DeviceRow[] = [];
+    if (tid) {
+      const { data: dev } = await supabase
+        .from("network_devices")
+        .select("id, name, status")
+        .eq("tenant_id", tid)
+        .eq("device_type", "mikrotik")
+        .order("name");
+      deviceRows = (dev || []) as DeviceRow[];
+    }
+    setDeviceList(deviceRows);
+    const devMap: Record<string, DeviceRow> = {};
+    for (const d of deviceRows) devMap[d.id] = d;
+    setDevices(devMap);
 
+    const deviceIds = deviceRows.map((d) => d.id);
+    if (deviceIds.length) {
+      const { data: maps } = await supabase
+        .from("plan_profile_map")
+        .select("device_id, plan_id, group_code, profile_name")
+        .in("device_id", deviceIds);
       const mapRows = (maps || []) as MapRow[];
       const planIds = Array.from(new Set(mapRows.map((m) => m.plan_id)));
       const planName: Record<string, string> = {};
@@ -118,6 +132,16 @@ export default function RouterLinePanel({
         });
       }
       setPlansByDevice(byDevice);
+
+      // Which (device, pppoe) pairs already have a secret on the router, so we only offer
+      // "Provision" for a line that doesn't have one yet.
+      const { data: secs } = await supabase
+        .from("router_secrets")
+        .select("device_id, username")
+        .in("device_id", deviceIds);
+      const keys = new Set<string>();
+      for (const s of (secs || []) as { device_id: string; username: string }[]) keys.add(`${s.device_id}|${s.username}`);
+      setSecretKeys(keys);
     }
 
     if (serviceIds.length) {
@@ -152,7 +176,7 @@ export default function RouterLinePanel({
   const act = async (line: ServiceRow, action: LineAction) => {
     if (!line.device_id || !line.pppoe_name) return;
     let desiredProfile: string | null | undefined;
-    if (action === "reconnect") desiredProfile = profileFor(line)?.profile_name;
+    if (action === "reconnect" || action === "create") desiredProfile = profileFor(line)?.profile_name;
     if (action === "change_profile") {
       const planId = picked[line.id] || line.plan_id || "";
       desiredProfile = optsFor(line).find((p) => p.plan_id === planId)?.profile_name;
@@ -174,6 +198,34 @@ export default function RouterLinePanel({
         : { ok: false, text: res.error || "Could not queue the command." }
     );
     if (res.ok) setTimeout(load, 1500);
+  };
+
+  // Does this line already have a secret on its router? (If so, provision would duplicate.)
+  const hasSecret = (line: ServiceRow): boolean =>
+    Boolean(line.device_id && line.pppoe_name && secretKeys.has(`${line.device_id}|${line.pppoe_name}`));
+
+  // Assign (or move) which router a line lives on. Writes client_services.device_id; the DB
+  // guard requires the 'network' permission. Group/plan options load per device, so after this
+  // the uplink + provisioning controls appear.
+  const setDevice = async (line: ServiceRow, deviceId: string) => {
+    if (!deviceId || deviceId === (line.device_id || "")) return;
+    setBusy(line.id);
+    setMessage(null);
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("client_services")
+      .update({ device_id: deviceId })
+      .eq("id", line.id);
+    setBusy(null);
+    if (error) {
+      setMessage({ ok: false, text: error.message || "Could not set the router for this line." });
+      return;
+    }
+    setMessage({
+      ok: true,
+      text: `Router set to ${devices[deviceId]?.name || "the selected core"}. Set the uplink group, then Provision the line.`,
+    });
+    setTimeout(load, 300);
   };
 
   // Set which upstream group a line is on. This is a DB attribute; it takes effect on
@@ -249,9 +301,28 @@ export default function RouterLinePanel({
                   {planProfile ? <> · Plan profile: <strong style={{ color: "#cfe9ee" }}>{planProfile.profile_name}</strong></> : <> · <em>No profile mapped for this plan + group on this router</em></>}
                 </>
               ) : (
-                <em>Not linked to a router yet — set this line&apos;s router to enable controls.</em>
+                <em>Not linked to a router yet — pick the core below, then set the uplink and provision.</em>
               )}
             </p>
+
+            {deviceList.length > 0 && (
+              <div style={{ display: "flex", gap: 8, alignItems: "center", margin: "0 0 12px", flexWrap: "wrap" }}>
+                <span style={{ color: "#7fa3aa", fontSize: 12 }}>Router</span>
+                <select
+                  value={line.device_id || ""}
+                  disabled={working}
+                  onChange={(e) => setDevice(line, e.target.value)}
+                  style={{ padding: "6px 10px", borderRadius: 8, background: "rgba(3,12,16,.9)", color: "#e5fbfd", border: "1px solid rgba(123,219,233,.2)" }}
+                >
+                  <option value="">— select a router —</option>
+                  {deviceList.map((d) => (
+                    <option key={d.id} value={d.id}>{d.name}</option>
+                  ))}
+                </select>
+                {!linked && <span style={{ color: "#5c7a80", fontSize: 11 }}>which core this line connects to</span>}
+                {linked && !line.pppoe_name && <span style={{ color: "#e0c04a", fontSize: 11 }}>set a PPPoE username on the Details tab to provision</span>}
+              </div>
+            )}
 
             {linked && (
               <div style={{ display: "flex", gap: 8, alignItems: "center", margin: "0 0 12px" }}>
@@ -270,6 +341,11 @@ export default function RouterLinePanel({
             )}
 
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              {linked && line.pppoe_name && planProfile && !hasSecret(line) && (
+                <button type="button" className="button primary" disabled={working} onClick={() => act(line, "create")}>
+                  {ACTION_LABELS.create}
+                </button>
+              )}
               <button type="button" className="button secondary" disabled={!linked || working} onClick={() => act(line, "suspend")}>
                 {ACTION_LABELS.suspend}
               </button>
