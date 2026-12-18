@@ -273,6 +273,7 @@ export default function RouterLinePanel({
         const group = line.group_code || "G1";
         const recent = commands.filter((c) => c.client_service_id === line.id).slice(0, 5);
         const working = busy === line.id;
+        const canAct = linked && Boolean(line.pppoe_name); // every command needs a device + a pppoe username
 
         return (
           <div
@@ -287,7 +288,7 @@ export default function RouterLinePanel({
           >
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
               <strong style={{ fontSize: 15 }}>{line.pppoe_name || "(no PPPoE name)"}</strong>
-              <span style={{ color: statusTone(line.status), fontWeight: 700, fontSize: 12, textTransform: "uppercase", letterSpacing: ".05em" }}>
+              <span style={{ color: statusTone(line.status || line.installation_status), fontWeight: 700, fontSize: 12, textTransform: "uppercase", letterSpacing: ".05em" }}>
                 {line.status || line.installation_status || "unknown"}
               </span>
             </div>
@@ -346,13 +347,13 @@ export default function RouterLinePanel({
                   {ACTION_LABELS.create}
                 </button>
               )}
-              <button type="button" className="button secondary" disabled={!linked || working} onClick={() => act(line, "suspend")}>
+              <button type="button" className="button secondary" disabled={!canAct || working} onClick={() => act(line, "suspend")}>
                 {ACTION_LABELS.suspend}
               </button>
-              <button type="button" className="button secondary" disabled={!linked || !planProfile || working} onClick={() => act(line, "reconnect")}>
+              <button type="button" className="button secondary" disabled={!canAct || !planProfile || working} onClick={() => act(line, "reconnect")}>
                 {ACTION_LABELS.reconnect}
               </button>
-              <button type="button" className="button secondary" disabled={!linked || working} onClick={() => act(line, "disconnect")}>
+              <button type="button" className="button secondary" disabled={!canAct || working} onClick={() => act(line, "disconnect")}>
                 {ACTION_LABELS.disconnect}
               </button>
 
@@ -360,7 +361,7 @@ export default function RouterLinePanel({
                 <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
                   <select
                     value={picked[line.id] || line.plan_id || ""}
-                    disabled={!linked || working}
+                    disabled={!canAct || working}
                     onChange={(e) => setPicked((p) => ({ ...p, [line.id]: e.target.value }))}
                     style={{ padding: "8px 10px", borderRadius: 8, background: "rgba(3,12,16,.9)", color: "#e5fbfd", border: "1px solid rgba(123,219,233,.2)" }}
                   >
@@ -370,7 +371,7 @@ export default function RouterLinePanel({
                       </option>
                     ))}
                   </select>
-                  <button type="button" className="button primary" disabled={!linked || working} onClick={() => act(line, "change_profile")}>
+                  <button type="button" className="button primary" disabled={!canAct || working} onClick={() => act(line, "change_profile")}>
                     {ACTION_LABELS.change_profile}
                   </button>
                 </span>
