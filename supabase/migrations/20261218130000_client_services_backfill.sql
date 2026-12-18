@@ -27,9 +27,11 @@
 --                  on a G2-* profile are flipped to 'G2' in that data step).
 --   * plan_profile_map rows per device (G1 and G2), which are device-specific data.
 --
--- status: 'active' only when the line is genuinely active (account Active AND not
--- terminated); everything else -> 'inactive', so router_drift's "missing secret"
--- check (which only looks at active rows) does not fire for them.
+-- status maps clients -> client_services' allowed vocabulary
+-- (pending/active/suspended/terminated/cancelled): terminated install -> 'terminated';
+-- else account Active -> 'active'; else installed-but-inactive -> 'suspended';
+-- else -> 'pending'. Only 'active' rows are checked by router_drift's "missing
+-- secret" rule, so suspended/terminated/pending lines never raise false drift.
 
 begin;
 
@@ -44,10 +46,10 @@ select
     where ip.tenant_id = c.tenant_id and ip.plan_name = c.plan_name
     limit 1),
   case
-    when lower(coalesce(c.account_status, '')) = 'active'
-         and lower(coalesce(c.installation_status, '')) <> 'terminated'
-      then 'active'
-    else 'inactive'
+    when lower(coalesce(c.installation_status, '')) = 'terminated' then 'terminated'
+    when lower(coalesce(c.account_status, '')) = 'active' then 'active'
+    when lower(coalesce(c.installation_status, '')) = 'installed' then 'suspended'
+    else 'pending'
   end,
   c.installation_status,
   c.install_date
@@ -76,10 +78,10 @@ begin
         where ip.tenant_id = NEW.tenant_id and ip.plan_name = NEW.plan_name
         limit 1),
       case
-        when lower(coalesce(NEW.account_status, '')) = 'active'
-             and lower(coalesce(NEW.installation_status, '')) <> 'terminated'
-          then 'active'
-        else 'inactive'
+        when lower(coalesce(NEW.installation_status, '')) = 'terminated' then 'terminated'
+        when lower(coalesce(NEW.account_status, '')) = 'active' then 'active'
+        when lower(coalesce(NEW.installation_status, '')) = 'installed' then 'suspended'
+        else 'pending'
       end,
       NEW.installation_status,
       NEW.install_date
