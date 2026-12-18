@@ -16,6 +16,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabaseClient";
 import AdminReferrerBox from "@/app/components/AdminReferrerBox";
+import RouterLinePanel from "@/app/components/RouterLinePanel";
 import LinesBox from "./LinesBox";
 import { adminDelete } from "@/lib/adminDelete";
 import { ClientMaterials } from "../../components/ClientMaterials";
@@ -178,7 +179,7 @@ const statusClass = (value?: string | null) => {
   return "warn";
 };
 
-type ClientTab = "details" | "location" | "field" | "materials" | "billing" | "activity";
+type ClientTab = "details" | "location" | "field" | "materials" | "billing" | "activity" | "network";
 
 const SECTION_TAB: Record<string, ClientTab> = {
   "location-section": "location",
@@ -1349,8 +1350,9 @@ export default function ClientDetailPage() {
               ["materials", "Materials", 0],
               ["billing", "Billing", billing.length + payments.length],
               ["activity", "Activity", auditLogs.length],
+              ["network", "Network", 0],
             ] as [ClientTab, string, number][]
-          ).filter(([key]) => !techOnly || key !== "billing").map(([key, label, count]) => (
+          ).filter(([key]) => (!techOnly || key !== "billing") && (key !== "network" || isAdmin)).map(([key, label, count]) => (
             <button
               key={key}
               type="button"
@@ -1364,6 +1366,15 @@ export default function ClientDetailPage() {
             </button>
           ))}
         </nav>
+
+        {tab === "network" && isAdmin && (
+        <section className="panel tabPane">
+          <div className="sectionHeader">
+            <h2>Network line</h2>
+          </div>
+          <RouterLinePanel clientId={client.id} tenantId={client.tenant_id ?? null} />
+        </section>
+        )}
 
         {tab === "details" && (
         <section className="contentGrid tabPane">
