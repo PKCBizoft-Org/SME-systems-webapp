@@ -20,11 +20,12 @@ type ServiceRow = {
   pppoe_name: string | null;
   plan_id: string | null;
   device_id: string | null;
+  group_code: string | null; // G1 / G2 = which upstream the line rides
   status: string | null;
   installation_status: string | null;
 };
 type DeviceRow = { id: string; name: string; status: string | null };
-type MapRow = { device_id: string; plan_id: string; profile_name: string };
+type MapRow = { device_id: string; plan_id: string; group_code: string; profile_name: string };
 type PlanRow = { id: string; plan_name: string };
 type CommandRow = {
   id: string;
@@ -36,7 +37,9 @@ type CommandRow = {
   created_at: string;
 };
 
-type PlanOption = { plan_id: string; profile_name: string; plan_name: string };
+type PlanOption = { plan_id: string; profile_name: string; plan_name: string; group_code: string };
+
+const GROUP_LABEL: Record<string, string> = { G1: "G1 (main #1)", G2: "G2 (main #2)" };
 
 const statusTone = (s: string | null | undefined) => {
   const v = (s || "").toLowerCase();
@@ -67,7 +70,7 @@ export default function RouterLinePanel({
     const supabase = createClient();
     let q = supabase
       .from("client_services")
-      .select("id, tenant_id, pppoe_name, plan_id, device_id, status, installation_status")
+      .select("id, tenant_id, pppoe_name, plan_id, device_id, group_code, status, installation_status")
       .eq("client_id", clientId);
     if (tenantId) q = q.eq("tenant_id", tenantId);
     const { data: svc, error } = await q;
@@ -89,7 +92,7 @@ export default function RouterLinePanel({
     if (deviceIds.length) {
       const [{ data: dev }, { data: maps }] = await Promise.all([
         supabase.from("network_devices").select("id, name, status").in("id", deviceIds),
-        supabase.from("plan_profile_map").select("device_id, plan_id, profile_name").in("device_id", deviceIds),
+        supabase.from("plan_profile_map").select("device_id, plan_id, group_code, profile_name").in("device_id", deviceIds),
       ]);
       const devMap: Record<string, DeviceRow> = {};
       for (const d of (dev || []) as DeviceRow[]) devMap[d.id] = d;
@@ -111,6 +114,7 @@ export default function RouterLinePanel({
           plan_id: m.plan_id,
           profile_name: m.profile_name,
           plan_name: planName[m.plan_id] || "Plan",
+          group_code: m.group_code || "G1",
         });
       }
       setPlansByDevice(byDevice);
@@ -132,9 +136,17 @@ export default function RouterLinePanel({
     load();
   }, [load]);
 
+  // Options for a line are the plan→profile rows for its router AND its uplink group,
+  // so staff change speed within the same group and never cross G1/G2 by accident.
+  const optsFor = (line: ServiceRow): PlanOption[] => {
+    if (!line.device_id) return [];
+    const g = line.group_code || "G1";
+    return (plansByDevice[line.device_id] || []).filter((p) => p.group_code === g);
+  };
+
   const profileFor = (line: ServiceRow): PlanOption | null => {
-    if (!line.device_id || !line.plan_id) return null;
-    return plansByDevice[line.device_id]?.find((p) => p.plan_id === line.plan_id) || null;
+    if (!line.plan_id) return null;
+    return optsFor(line).find((p) => p.plan_id === line.plan_id) || null;
   };
 
   const act = async (line: ServiceRow, action: LineAction) => {
@@ -143,7 +155,7 @@ export default function RouterLinePanel({
     if (action === "reconnect") desiredProfile = profileFor(line)?.profile_name;
     if (action === "change_profile") {
       const planId = picked[line.id] || line.plan_id || "";
-      desiredProfile = plansByDevice[line.device_id]?.find((p) => p.plan_id === planId)?.profile_name;
+      desiredProfile = optsFor(line).find((p) => p.plan_id === planId)?.profile_name;
     }
     setBusy(line.id);
     setMessage(null);
@@ -164,6 +176,29 @@ export default function RouterLinePanel({
     if (res.ok) setTimeout(load, 1500);
   };
 
+  // Set which upstream group a line is on. This is a DB attribute; it takes effect on
+  // the router the next time the line is reconnected or its plan is changed.
+  const setGroup = async (line: ServiceRow, group: string) => {
+    if (group === (line.group_code || "G1")) return;
+    setBusy(line.id);
+    setMessage(null);
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("client_services")
+      .update({ group_code: group })
+      .eq("id", line.id);
+    setBusy(null);
+    if (error) {
+      setMessage({ ok: false, text: error.message || "Could not change the uplink group." });
+      return;
+    }
+    setMessage({
+      ok: true,
+      text: `Uplink group set to ${group}. Reconnect or change the plan to apply it on the router.`,
+    });
+    setTimeout(load, 300);
+  };
+
   if (!loaded) return <p className="notice" role="status">Loading network lines…</p>;
   if (featureBlocked)
     return <p className="notice" role="status">Router control isn&apos;t included in this business&apos;s plan.</p>;
@@ -182,7 +217,8 @@ export default function RouterLinePanel({
         const device = line.device_id ? devices[line.device_id] : null;
         const linked = Boolean(line.device_id);
         const planProfile = profileFor(line);
-        const options = line.device_id ? plansByDevice[line.device_id] || [] : [];
+        const options = optsFor(line);
+        const group = line.group_code || "G1";
         const recent = commands.filter((c) => c.client_service_id === line.id).slice(0, 5);
         const working = busy === line.id;
 
@@ -209,12 +245,29 @@ export default function RouterLinePanel({
                 <>
                   Router: <strong style={{ color: "#cfe9ee" }}>{device?.name || "unknown"}</strong>
                   {device?.status ? <> ({device.status})</> : null}
-                  {planProfile ? <> · Plan profile: <strong style={{ color: "#cfe9ee" }}>{planProfile.profile_name}</strong></> : <> · <em>No profile mapped for this plan on this router</em></>}
+                  {" · "}Uplink: <strong style={{ color: "#cfe9ee" }}>{GROUP_LABEL[group] || group}</strong>
+                  {planProfile ? <> · Plan profile: <strong style={{ color: "#cfe9ee" }}>{planProfile.profile_name}</strong></> : <> · <em>No profile mapped for this plan + group on this router</em></>}
                 </>
               ) : (
                 <em>Not linked to a router yet — set this line&apos;s router to enable controls.</em>
               )}
             </p>
+
+            {linked && (
+              <div style={{ display: "flex", gap: 8, alignItems: "center", margin: "0 0 12px" }}>
+                <span style={{ color: "#7fa3aa", fontSize: 12 }}>Uplink group</span>
+                <select
+                  value={group}
+                  disabled={working}
+                  onChange={(e) => setGroup(line, e.target.value)}
+                  style={{ padding: "6px 10px", borderRadius: 8, background: "rgba(3,12,16,.9)", color: "#e5fbfd", border: "1px solid rgba(123,219,233,.2)" }}
+                >
+                  <option value="G1">G1 (main #1)</option>
+                  <option value="G2">G2 (main #2)</option>
+                </select>
+                <span style={{ color: "#5c7a80", fontSize: 11 }}>reconnect / change plan to apply on the router</span>
+              </div>
+            )}
 
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               <button type="button" className="button secondary" disabled={!linked || working} onClick={() => act(line, "suspend")}>

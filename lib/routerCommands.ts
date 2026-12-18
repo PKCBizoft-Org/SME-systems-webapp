@@ -4,8 +4,10 @@
 // each one on the line's router. Here we only INSERT a pending row; the database
 // enforces the rules (the caller must have the 'network' permission, the line must
 // belong to that router, the username must match the line's pppoe_name, and for
-// profile actions the profile must be the one mapped to the line's plan on that
-// router). We mirror those rules so the UI never sends something the DB will reject.
+// profile actions the profile must be the one mapped to the line's plan AND uplink
+// group on that router). We mirror those rules so the UI never sends something the
+// DB will reject. (The panel resolves the profile from plan_profile_map keyed by
+// device + plan + group_code; this helper just forwards the chosen profile string.)
 //
 // Command model (matches the device_commands CHECK constraints):
 //   suspend        -> desired_profile = 'Reminder'  (walled-garden)
