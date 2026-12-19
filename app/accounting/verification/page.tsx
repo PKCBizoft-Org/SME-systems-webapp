@@ -55,10 +55,12 @@ type Submission = {
   remittance_id?: string | null;
 };
 
-/** Cash installation-fee payments need a remit photo before they can be verified. */
+/** Cash payments need a remit photo before they can be verified. */
 function needsRemit(s: Submission, bills: Map<string, BillInfo>) {
-  // Cash paid to the technician; a collector's cash goes through the collector's remittance instead.
-  if (!/^cash$/i.test((s.payment_method || "").trim()) || s.collected_by) return false;
+  if (!/^cash$/i.test((s.payment_method || "").trim())) return false;
+  // A collector's collected cash is now remitted per bill with a photo, like the
+  // technician's cash installation fee.
+  if (s.collected_by) return true;
   if (s.service_request_id && !s.billing_id) return true;
   return s.billing_id ? bills.get(s.billing_id)?.bill_type === "Installation Fee" : false;
 }
@@ -1026,21 +1028,21 @@ export default function PaymentVerificationPage() {
                       )}
                       {remitUrls[s.id] && (
                         <a href={remitUrls[s.id]} target="_blank" rel="noreferrer" className={styles.proof} style={{ display: "block" }}>
-                          <small style={{ display: "block", opacity: 0.7, marginBottom: 4 }}>Technician&apos;s remit (money handed in)</small>
+                          <small style={{ display: "block", opacity: 0.7, marginBottom: 4 }}>{s.collected_by ? "Collector&apos;s remit (money handed in)" : "Technician&apos;s remit (money handed in)"}</small>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={remitUrls[s.id]} alt="Remit photo" />
                         </a>
                       )}
                     </div>
                   )}
-                  {bucket === "pending" && needsRemit(s, bills) && !s.remit_proof_path && (
+                  {bucket === "pending" && needsRemit(s, bills) && !s.collected_by && !s.remit_proof_path && (
                     <p className={styles.reason}>Cash installation fee: waiting for the technician to finish the job, hand in the cash, and press Remit in the app with a photo of it.</p>
                   )}
                   {bucket === "pending" && s.collected_by && !s.approved_at && (
                     <p className={styles.reason}>Collected cash: approve the details first. The bill is paid only when you verify it after the collector remits the cash.</p>
                   )}
-                  {bucket === "pending" && s.collected_by && s.approved_at && !s.remittance_id && (
-                    <p className={styles.reason}>Approved. Waiting for the collector to hand in the cash and press Remit in the app, then verify it.</p>
+                  {bucket === "pending" && s.collected_by && s.approved_at && !s.remit_proof_path && !s.remittance_id && (
+                    <p className={styles.reason}>Approved. Waiting for the collector to press Remit on this bill in the app and send a photo of the cash, then verify it.</p>
                   )}
                   {bucket === "pending" && !s.proof_path && (
                     <p className={styles.reason}>No receipt was attached to this payment.</p>
@@ -1091,13 +1093,13 @@ export default function PaymentVerificationPage() {
                         ) : (
                           <button
                             className={styles.verify}
-                            disabled={busy || (needsRemit(s, bills) && !s.remit_proof_path) || Boolean(s.collected_by && !s.remittance_id)}
+                            disabled={busy || (needsRemit(s, bills) && !s.remit_proof_path && !s.remittance_id)}
                             title={
-                              needsRemit(s, bills) && !s.remit_proof_path
-                                ? "Waiting for the technician's remit photo"
-                                : s.collected_by && !s.remittance_id
-                                  ? "Waiting for the collector to remit this cash"
-                                  : undefined
+                              needsRemit(s, bills) && !s.remit_proof_path && !s.remittance_id
+                                ? s.collected_by
+                                  ? "Waiting for the collector to remit this cash (photo)"
+                                  : "Waiting for the technician's remit photo"
+                                : undefined
                             }
                             onClick={() => verify(s)}
                           >
