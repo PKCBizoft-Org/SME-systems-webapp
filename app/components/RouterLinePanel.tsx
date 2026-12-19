@@ -299,7 +299,13 @@ export default function RouterLinePanel({
                   Router: <strong style={{ color: "#cfe9ee" }}>{device?.name || "unknown"}</strong>
                   {device?.status ? <> ({device.status})</> : null}
                   {" · "}Uplink: <strong style={{ color: "#cfe9ee" }}>{GROUP_LABEL[group] || group}</strong>
-                  {planProfile ? <> · Plan profile: <strong style={{ color: "#cfe9ee" }}>{planProfile.profile_name}</strong></> : <> · <em>No profile mapped for this plan + group on this router</em></>}
+                  {planProfile ? (
+                    <> · Plan profile: <strong style={{ color: "#cfe9ee" }}>{planProfile.profile_name}</strong></>
+                  ) : !line.plan_id ? (
+                    <> · <em>No plan set yet — the plan applies automatically when the installation is completed, or an admin can set it on the Details tab.</em></>
+                  ) : (
+                    <> · <em>No profile mapped for this plan + group on this router</em></>
+                  )}
                 </>
               ) : (
                 <em>Not linked to a router yet — pick the core below, then set the uplink and provision.</em>

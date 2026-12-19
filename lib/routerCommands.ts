@@ -48,7 +48,7 @@ function friendlyError(message: string): string {
   if (m.includes("business_locked"))
     return "The business account is locked.";
   if (m.includes("row-level security") || m.includes("violates") || m.includes("check constraint"))
-    return "The server rejected this command. Check that the line is linked to this router and that its plan has a profile on it.";
+    return "This line has no plan set yet, or it isn't linked to this router. The plan is set automatically when the installation is completed (or an admin can set it in the customer's Details tab); then link the router and uplink group here and try again.";
   return message || "Could not queue the command.";
 }
 
@@ -60,7 +60,7 @@ export async function queueDeviceCommand(args: QueueArgs): Promise<QueueResult> 
     desired_profile = REMINDER_PROFILE;
   } else {
     if (!args.desiredProfile) {
-      return { ok: false, error: "This line's plan has no profile on its router yet." };
+      return { ok: false, error: "This line has no plan set yet. The plan is set automatically when the installation is completed — or an admin can set it in the customer's Details tab. Then provision the line." };
     }
     desired_profile = args.desiredProfile;
   }
