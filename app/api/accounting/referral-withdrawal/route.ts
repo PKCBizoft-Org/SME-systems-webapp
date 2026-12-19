@@ -22,11 +22,15 @@ export async function POST(request: NextRequest) {
   const action = typeof body.action === 'string' ? body.action : ''
   const reference = typeof body.reference === 'string' ? body.reference.trim().slice(0, 80) : ''
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : ''
+  const proofPath = typeof body.proofPath === 'string' ? body.proofPath.trim().slice(0, 300) : ''
 
   if (!withdrawalId) return NextResponse.json({ error: 'Missing withdrawal.' }, { status: 400 })
   if (!ACTIONS.includes(action)) return NextResponse.json({ error: 'Unknown action.' }, { status: 400 })
   if (action === 'paid' && !reference) {
     return NextResponse.json({ error: 'Enter the reference number of the transfer you sent.' }, { status: 400 })
+  }
+  if (action === 'paid' && !proofPath) {
+    return NextResponse.json({ error: 'Take a photo of the payout as proof before marking it paid.' }, { status: 400 })
   }
   if (action === 'reject' && !note) {
     return NextResponse.json({ error: 'Tell the customer why the withdrawal was not approved.' }, { status: 400 })
@@ -55,6 +59,7 @@ export async function POST(request: NextRequest) {
     p_action: action,
     p_reference: reference || null,
     p_note: note || null,
+    p_proof_path: proofPath || null,
   })
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
 

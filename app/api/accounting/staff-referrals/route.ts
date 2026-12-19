@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
 
   const { data: rows, error } = await caller.admin
     .from('staff_referral_rewards')
-    .select('id, staff_user_id, client_id, amount, status, eligible_at, paid_at, paid_by, note')
+    .select('id, tenant_id, staff_user_id, client_id, amount, status, eligible_at, paid_at, paid_by, note, payout_proof_path')
     .in('tenant_id', tenants)
     .order('status', { ascending: true })
     .order('eligible_at', { ascending: false })
@@ -62,8 +62,10 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}))
   const id = typeof body.id === 'string' ? body.id : ''
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : ''
+  const proofPath = typeof body.proofPath === 'string' ? body.proofPath.trim().slice(0, 300) : ''
   if (!id) return NextResponse.json({ error: 'Missing reward.' }, { status: 400 })
-  const { error } = await caller.admin.rpc('staff_referral_mark_paid_as', { p_id: id, p_actor: caller.user.id, p_note: note || null })
+  if (!proofPath) return NextResponse.json({ error: 'Take a photo of the cash payout as proof before marking it paid.' }, { status: 400 })
+  const { error } = await caller.admin.rpc('staff_referral_mark_paid_as', { p_id: id, p_actor: caller.user.id, p_note: note || null, p_proof_path: proofPath })
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
   return NextResponse.json({ ok: true })
 }

@@ -8,6 +8,7 @@ import { formatDate, formatPeso } from "@/lib/format";
 import { StaffHeader } from "../../components/StaffHeader";
 import { notifyBadgesChanged } from "../../components/LiveBadge";
 import { PkcLoader } from "../../components/PkcLoader";
+import { CameraCapture } from "../../components/CameraCapture";
 // Same look as Payment verification, so the two accounting queues feel alike.
 import styles from "../verification/verification.module.css";
 
@@ -27,6 +28,7 @@ type Withdrawal = {
   reject_reason: string | null;
   requested_at: string;
   processed_at: string | null;
+  payout_proof_path: string | null;
 };
 
 type ClientInfo = {
@@ -34,6 +36,7 @@ type ClientInfo = {
   customer_name: string | null;
   account_id: string | null;
   mobile_number: string | null;
+  tenant_id: string | null;
 };
 
 type Filter = "pending" | "processing" | "paid" | "rejected" | "all";
@@ -72,6 +75,7 @@ export default function ReferralPayoutsPage() {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
+  const [proofBlob, setProofBlob] = useState<Blob | null>(null);
   const [dialogError, setDialogError] = useState("");
 
   const load = useCallback(async (showRefresh = false) => {
@@ -92,7 +96,7 @@ export default function ReferralPayoutsPage() {
       if (clientIds.length) {
         const clientResult = await supabase
           .from("clients")
-          .select("id, customer_name, account_id, mobile_number")
+          .select("id, customer_name, account_id, mobile_number, tenant_id")
           .in("id", clientIds);
         if (clientResult.error) throw new Error(clientResult.error.message);
         setClients(new Map(((clientResult.data || []) as ClientInfo[]).map((c) => [c.id, c])));
@@ -162,6 +166,11 @@ export default function ReferralPayoutsPage() {
     [withdrawals],
   );
 
+  async function viewProof(path: string) {
+    const { data } = await supabase.storage.from("expense-proofs").createSignedUrl(path, 600);
+    if (data?.signedUrl) window.open(data.signedUrl, "_blank", "noopener");
+  }
+
   async function send(withdrawal: Withdrawal, action: "processing" | "paid" | "reject") {
     const { data } = await supabase.auth.getSession();
     const token = data.session?.access_token;
@@ -174,6 +183,27 @@ export default function ReferralPayoutsPage() {
 
     setBusyId(withdrawal.id);
     try {
+      // Releasing the money needs a camera photo as proof; upload it first.
+      let proofPath: string | undefined;
+      if (action === "paid") {
+        const tenantId = clients.get(withdrawal.referrer_client_id)?.tenant_id;
+        if (!proofBlob || !tenantId) {
+          setDialogError("Take a photo of the payout as proof before marking it paid.");
+          setBusyId(null);
+          return;
+        }
+        const path = `${tenantId}/${crypto.randomUUID()}.jpg`;
+        const up = await supabase.storage
+          .from("expense-proofs")
+          .upload(path, proofBlob, { upsert: false, contentType: "image/jpeg" });
+        if (up.error) {
+          setDialogError(`Could not upload the proof photo: ${up.error.message}`);
+          setBusyId(null);
+          return;
+        }
+        proofPath = path;
+      }
+
       const response = await fetch("/api/accounting/referral-withdrawal", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -182,6 +212,7 @@ export default function ReferralPayoutsPage() {
           action,
           reference: reference.trim(),
           note: note.trim(),
+          proofPath,
         }),
       });
       const result = await response.json().catch(() => ({}));
@@ -219,6 +250,7 @@ export default function ReferralPayoutsPage() {
     setMessage(null);
     setReference("");
     setNote("");
+    setProofBlob(null);
     setDialogError("");
     setDialog({ kind, withdrawal });
   }
@@ -227,6 +259,10 @@ export default function ReferralPayoutsPage() {
     if (!dialog) return;
     if (dialog.kind === "paid" && !reference.trim()) {
       setDialogError("Enter the reference number of the transfer you sent.");
+      return;
+    }
+    if (dialog.kind === "paid" && !proofBlob) {
+      setDialogError("Take a photo of the payout as proof before marking it paid.");
       return;
     }
     if (dialog.kind === "reject" && !note.trim()) {
@@ -358,6 +394,20 @@ export default function ReferralPayoutsPage() {
                         <dd>{formatDate(w.processed_at)}</dd>
                       </div>
                     )}
+                    {w.payout_proof_path && (
+                      <div>
+                        <dt>Proof</dt>
+                        <dd>
+                          <button
+                            type="button"
+                            onClick={() => void viewProof(w.payout_proof_path!)}
+                            style={{ background: "none", border: "none", padding: 0, color: "var(--pkc-accent, #0ea5e9)", cursor: "pointer", textDecoration: "underline", font: "inherit" }}
+                          >
+                            View photo
+                          </button>
+                        </dd>
+                      </div>
+                    )}
                   </dl>
 
                   {w.payout_notes && (
@@ -429,6 +479,14 @@ export default function ReferralPayoutsPage() {
                   maxLength={300}
                   onChange={(e) => setNote(e.target.value)}
                   rows={2}
+                />
+                <p className={styles.modalLead} style={{ marginBottom: 4 }}>
+                  Proof of release (required) — take a photo of the transfer confirmation or the cash handed over.
+                </p>
+                <CameraCapture
+                  captured={Boolean(proofBlob)}
+                  onCapture={(blob) => setProofBlob(blob)}
+                  onClear={() => setProofBlob(null)}
                 />
               </>
             ) : (

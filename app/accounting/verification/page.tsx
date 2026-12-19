@@ -53,9 +53,21 @@ type Submission = {
   /** Collected cash: approved by accounting (step 1), then verified after the collector remits it (step 2). */
   approved_at?: string | null;
   remittance_id?: string | null;
+  /** Admin confirmation of an online payment (GCash etc.), done over Telegram. */
+  admin_check_status?: string | null;
+  admin_check_by?: string | null;
+  admin_check_at?: string | null;
+  admin_check_note?: string | null;
 };
 
 /** Cash payments need a remit photo before they can be verified. */
+// Online wallet payments go through the admin's manual GCash/wallet check
+// (Telegram) before they can be verified.
+const ONLINE_METHODS = ["GCash", "Maya", "GoTyme", "BPI"];
+function isOnline(s: Submission) {
+  return ONLINE_METHODS.includes((s.payment_method || "").trim());
+}
+
 function needsRemit(s: Submission, bills: Map<string, BillInfo>) {
   if (!/^cash$/i.test((s.payment_method || "").trim())) return false;
   // A collector's collected cash is now remitted per bill with a photo, like the
@@ -365,6 +377,18 @@ export default function PaymentVerificationPage() {
     [submissions, filter],
   );
 
+  // While an online payment is waiting for the admin's Telegram reply, poll so
+  // the "Received"/"Not found" result shows up without a manual refresh.
+  const hasAdminWaiting = useMemo(
+    () => submissions.some((s) => bucketOf(s.status) === "pending" && isOnline(s) && s.admin_check_status === "Waiting"),
+    [submissions],
+  );
+  useEffect(() => {
+    if (!hasAdminWaiting) return;
+    const timer = setInterval(() => void load(true), 15000);
+    return () => clearInterval(timer);
+  }, [hasAdminWaiting, load]);
+
   // Reads the Ref No. and Amount off the receipt image (OCR, in the browser) and compares
   // them with what the customer typed — catches edited amounts and re-screenshots where the
   // typed reference was changed. It confirms consistency, not that the receipt is genuine.
@@ -516,6 +540,36 @@ export default function PaymentVerificationPage() {
 
   // Approving goes through the server, which also asks for the secondary
   // password on large amounts and emails the customer.
+  // Send an online payment to the admin to check in GCash/the wallet (over Telegram).
+  async function escalate(s: Submission) {
+    if (busyId) return;
+    setMessage(null);
+    const headers = await authHeader();
+    if (!headers) {
+      setMessage({ kind: "error", text: "Your session expired. Please sign in again." });
+      return;
+    }
+    setBusyId(s.id);
+    try {
+      const response = await fetch("/api/accounting/escalate-payment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({ submissionId: s.id }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result?.error || "Could not send to the admin.");
+      setMessage({
+        kind: "ok",
+        text: `Sent to the admin on Telegram (code ${result.code}). They reply “Received” or “Not found”, then you can verify.`,
+      });
+    } catch (error) {
+      setMessage({ kind: "error", text: error instanceof Error ? error.message : "Could not send to the admin." });
+    } finally {
+      setBusyId(null);
+      void load(true);
+    }
+  }
+
   async function runVerify(submission: Submission, secondary?: string) {
     const client = submission.client_id ? clients.get(submission.client_id) : undefined;
     const claimed = Number(submission.amount_claimed || 0);
@@ -1048,6 +1102,30 @@ export default function PaymentVerificationPage() {
                     <p className={styles.reason}>No receipt was attached to this payment.</p>
                   )}
 
+                  {bucket === "pending" && isOnline(s) && (
+                    <p className={styles.reason}>
+                      {s.admin_check_status === "Received" ? (
+                        <>
+                          <strong>Admin confirmed ✓</strong> this {s.payment_method} payment
+                          {s.admin_check_by ? ` (by ${s.admin_check_by})` : ""}. You can verify it now.
+                        </>
+                      ) : s.admin_check_status === "NotFound" ? (
+                        <>
+                          <strong>Admin could not find</strong> this {s.payment_method} payment
+                          {s.admin_check_by ? ` (by ${s.admin_check_by})` : ""} — reject it.
+                          {s.admin_check_note ? ` “${s.admin_check_note}”` : ""}
+                        </>
+                      ) : s.admin_check_status === "Waiting" ? (
+                        <>Sent to the admin — waiting for their “Received”/“Not found” reply in Telegram…</>
+                      ) : (
+                        <>
+                          Online payment: send it to the admin to confirm the money arrived (they check {s.payment_method} and
+                          reply in Telegram), then verify.
+                        </>
+                      )}
+                    </p>
+                  )}
+
                   {bucket === "rejected" && s.reject_reason && (
                     <p className={styles.reason}>
                       <strong>Reason:</strong> {s.reject_reason}
@@ -1081,6 +1159,20 @@ export default function PaymentVerificationPage() {
                         {ocr[s.id]?.state === "loading" ? "Reading…" : "🔍 Read & check receipt"}
                       </button>
                     )}
+                    {bucket === "pending" && isOnline(s) && s.admin_check_status !== "Received" && (
+                      <button
+                        className={styles.ghost}
+                        disabled={busy || s.admin_check_status === "Waiting"}
+                        title="Post this payment to the admin's Telegram for the GCash/wallet check"
+                        onClick={() => void escalate(s)}
+                      >
+                        {s.admin_check_status === "Waiting"
+                          ? "Waiting for admin…"
+                          : s.admin_check_status === "NotFound"
+                            ? "Re-send to admin"
+                            : "📨 Send to admin"}
+                      </button>
+                    )}
                     {bucket === "pending" && (
                       <>
                         <button className={styles.reject} disabled={busy} onClick={() => openReject(s)}>
@@ -1093,13 +1185,23 @@ export default function PaymentVerificationPage() {
                         ) : (
                           <button
                             className={styles.verify}
-                            disabled={busy || (needsRemit(s, bills) && !s.remit_proof_path && !s.remittance_id)}
+                            disabled={
+                              busy ||
+                              (needsRemit(s, bills) && !s.remit_proof_path && !s.remittance_id) ||
+                              (isOnline(s) && s.admin_check_status !== "Received")
+                            }
                             title={
-                              needsRemit(s, bills) && !s.remit_proof_path && !s.remittance_id
-                                ? s.collected_by
-                                  ? "Waiting for the collector to remit this cash (photo)"
-                                  : "Waiting for the technician's remit photo"
-                                : undefined
+                              isOnline(s) && s.admin_check_status !== "Received"
+                                ? s.admin_check_status === "Waiting"
+                                  ? "Waiting for the admin to confirm this payment in Telegram"
+                                  : s.admin_check_status === "NotFound"
+                                    ? "The admin did not find this payment — reject it"
+                                    : "Send it to the admin to confirm the money arrived first"
+                                : needsRemit(s, bills) && !s.remit_proof_path && !s.remittance_id
+                                  ? s.collected_by
+                                    ? "Waiting for the collector to remit this cash (photo)"
+                                    : "Waiting for the technician's remit photo"
+                                  : undefined
                             }
                             onClick={() => verify(s)}
                           >
