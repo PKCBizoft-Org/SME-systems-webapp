@@ -2,15 +2,18 @@ name: Sync web app build (bizoftph.com/app)
 
 # Keeps public/app -- the Expo web/PWA build served at bizoftph.com/app for
 # iPhone and browser users (customer / technician / collector) -- in sync with
-# the mobile app's latest release.
+# the mobile app's `main` branch.
 #
 # Why this exists: the mobile release tag (v*(LIVE)) only rebuilds the Android
 # APK. The web version is a copy of `npm run export:web` sitting in public/app,
-# so without this it silently falls behind every Android release. This rebuilds
-# the web export from the SAME release and, when it changed, pushes an
-# `auto/web-app-sync` branch and prints a ready-to-open PR link in the run
-# summary. A human opens + merges the PR to deploy (respects branch protection,
-# keeps it reviewable, and needs no special "Actions can create PRs" setting).
+# so without this it silently falls behind. The web build tracks `main` (not
+# the latest release tag) so web-only fixes can reach iPhone/browser users
+# without cutting an APK release or pinging phones -- which means the web
+# version can run slightly ahead of the current APK. This rebuilds the web
+# export from `main` and, when it changed, pushes an `auto/web-app-sync` branch
+# and prints a ready-to-open PR link in the run summary. A human opens + merges
+# the PR to deploy (respects branch protection, keeps it reviewable, and needs
+# no special "Actions can create PRs" setting).
 #
 # The mobile repo is public, so no cross-repo token is needed.
 
@@ -38,22 +41,12 @@ jobs:
         with:
           node-version: 20
 
-      - name: Resolve mobile latest release
-        id: rel
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Clone mobile app (main)
         run: |
-          tag=$(gh release view --repo pkcbizoft26gh/pkc-bizoft-mobile --json tagName -q .tagName)
-          if [ -z "$tag" ]; then echo "Could not resolve latest release"; exit 1; fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "Latest mobile release: $tag"
-
-      - name: Clone mobile app at that release
-        env:
-          TAG: ${{ steps.rel.outputs.tag }}
-        run: |
-          git clone --depth 1 --branch "$TAG" \
+          git clone --depth 1 \
             https://github.com/pkcbizoft26gh/pkc-bizoft-mobile.git mobile-src
+          echo "ref=$(git -C mobile-src rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+        id: rel
 
       - name: Build web export
         working-directory: mobile-src
@@ -71,19 +64,19 @@ jobs:
 
       - name: Push sync branch if the build changed
         env:
-          TAG: ${{ steps.rel.outputs.tag }}
+          REF: ${{ steps.rel.outputs.ref }}
           REPO: ${{ github.repository }}
         run: |
           if [ -z "$(git status --porcelain public/app)" ]; then
-            echo "public/app is already in sync with $TAG -- nothing to do."
+            echo "public/app is already in sync with mobile main ($REF) -- nothing to do."
             exit 0
           fi
           git config user.name "web-app-sync"
           git config user.email "327251143+pkcbizoft26gh@users.noreply.github.com"
           git checkout -B auto/web-app-sync
           git add public/app
-          git commit -m "Sync bizoftph.com/app to mobile $TAG"
+          git commit -m "Sync bizoftph.com/app to mobile main ($REF)"
           git push -f origin auto/web-app-sync
           echo "## Web app out of sync -- open a PR to deploy" >> "$GITHUB_STEP_SUMMARY"
-          echo "Built from mobile release **$TAG**. Open and merge:" >> "$GITHUB_STEP_SUMMARY"
+          echo "Built from mobile \`main\` (**$REF**). Open and merge:" >> "$GITHUB_STEP_SUMMARY"
           echo "https://github.com/$REPO/compare/main...auto/web-app-sync?expand=1" >> "$GITHUB_STEP_SUMMARY"
