@@ -10,21 +10,54 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "../verification/verification.module.css";
 
-type Remittance = {
+// A single collector-cash payment (per bill). "Received" means the payment was
+// verified in Payment verification — that is what marks the cash as in.
+type Bucket = "withCollector" | "toReceive" | "received" | "rejected";
+type Entry = {
+  id: string;
+  bucket: Bucket;
+  status: string;
+  customer: string;
+  account_id: string | null;
+  bill_type: string;
+  amount: number;
+  collector: string;
+  paid_by: string | null;
+  remit_proof_path: string | null;
+  remit_at: string | null;
+  reviewed_at: string | null;
+  reviewed_by_name: string | null;
+  reject_reason: string | null;
+  created_at: string;
+};
+// Legacy batch remittance (old "Remit all" flow), reviewed here until cleared.
+type Batch = {
   id: string;
   collector: string;
   amount: number;
   payments: number;
-  status: "submitted" | "received" | "short";
-  received_amount: number | null;
-  note: string | null;
-  received_by_name: string | null;
-  received_at: string | null;
+  status: "submitted";
   created_at: string;
 };
-type Holding = { collector: string; payments: number; amount: number; oldest: string };
-type Filter = "submitted" | "received" | "short" | "all";
-const LABELS: Record<Filter, string> = { submitted: "To receive", received: "Received", short: "Short", all: "All" };
+type Filter = "toReceive" | "received" | "withCollector" | "all";
+const LABELS: Record<Filter, string> = {
+  toReceive: "To receive",
+  received: "Received",
+  withCollector: "With collector",
+  all: "All",
+};
+const BADGE: Record<Bucket, string> = {
+  received: "verified",
+  toReceive: "pending",
+  withCollector: "pending",
+  rejected: "rejected",
+};
+const BUCKET_LABEL: Record<Bucket, string> = {
+  received: "Received",
+  toReceive: "To receive",
+  withCollector: "With collector",
+  rejected: "Rejected",
+};
 
 const supabase = createClient();
 
@@ -50,12 +83,15 @@ export default function RemittancesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [rows, setRows] = useState<Remittance[]>([]);
-  const [holding, setHolding] = useState<Holding[]>([]);
-  const [filter, setFilter] = useState<Filter>("submitted");
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [batches, setBatches] = useState<Batch[]>([]);
+  const [filter, setFilter] = useState<Filter>("toReceive");
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const [short, setShort] = useState<Remittance | null>(null);
+  const [proofFor, setProofFor] = useState<string | null>(null);
+  const [proofUrls, setProofUrls] = useState<Record<string, string>>({});
+
+  const [short, setShort] = useState<Batch | null>(null);
   const [shortAmount, setShortAmount] = useState("");
   const [shortNote, setShortNote] = useState("");
   const [dialogError, setDialogError] = useState("");
@@ -65,8 +101,8 @@ export default function RemittancesPage() {
     setError(null);
     try {
       const body = await api();
-      setRows(body.remittances || []);
-      setHolding(body.notRemitted || []);
+      setEntries(body.entries || []);
+      setBatches(body.legacyBatches || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load.");
     } finally {
@@ -110,22 +146,52 @@ export default function RemittancesPage() {
   }, [authorized, load]);
 
   const counts = useMemo(() => {
-    const c = { submitted: 0, received: 0, short: 0, all: rows.length };
-    for (const r of rows) c[r.status] += 1;
+    const c = { toReceive: 0, received: 0, withCollector: 0, all: entries.length };
+    for (const e of entries) if (e.bucket !== "rejected") c[e.bucket] += 1;
     return c;
-  }, [rows]);
-  const visible = useMemo(() => rows.filter((r) => filter === "all" || r.status === filter), [rows, filter]);
+  }, [entries]);
 
-  async function review(r: Remittance, received: number, note: string) {
-    setBusyId(r.id);
+  const visible = useMemo(
+    () => entries.filter((e) => (filter === "all" ? true : e.bucket === filter)),
+    [entries, filter],
+  );
+
+  // Cash the collectors are still holding (collected, not yet remitted), per collector.
+  const holding = useMemo(() => {
+    const map = new Map<string, { payments: number; amount: number }>();
+    for (const e of entries)
+      if (e.bucket === "withCollector") {
+        const h = map.get(e.collector) || { payments: 0, amount: 0 };
+        h.payments += 1;
+        h.amount += e.amount;
+        map.set(e.collector, h);
+      }
+    return [...map.entries()].map(([collector, h]) => ({ collector, ...h }));
+  }, [entries]);
+
+  async function viewProof(e: Entry) {
+    if (proofFor === e.id) {
+      setProofFor(null);
+      return;
+    }
+    if (!e.remit_proof_path) return;
+    if (!proofUrls[e.id]) {
+      const { data } = await supabase.storage.from("payment-proofs").createSignedUrl(e.remit_proof_path, 3600);
+      if (data?.signedUrl) setProofUrls((m) => ({ ...m, [e.id]: data.signedUrl }));
+    }
+    setProofFor(e.id);
+  }
+
+  async function reviewBatch(b: Batch, received: number, note: string) {
+    setBusyId(b.id);
     setNotice(null);
     setError(null);
     try {
-      await api({ method: "POST", body: JSON.stringify({ id: r.id, received, note }) });
+      await api({ method: "POST", body: JSON.stringify({ id: b.id, received, note }) });
       setNotice(
-        received === Number(r.amount)
-          ? `Received ${formatPeso(received)} from ${r.collector}.`
-          : `Marked short: received ${formatPeso(received)} of ${formatPeso(r.amount)} from ${r.collector}.`,
+        received === Number(b.amount)
+          ? `Received ${formatPeso(received)} from ${b.collector}.`
+          : `Marked short: received ${formatPeso(received)} of ${formatPeso(b.amount)} from ${b.collector}.`,
       );
       setShort(null);
       await load();
@@ -138,7 +204,7 @@ export default function RemittancesPage() {
     }
   }
 
-  if (checkingAccess || (authorized && loading && rows.length === 0)) return <PkcLoader />;
+  if (checkingAccess || (authorized && loading && entries.length === 0 && batches.length === 0)) return <PkcLoader />;
   if (!authorized) return null;
 
   return (
@@ -152,9 +218,9 @@ export default function RemittancesPage() {
             </Link>
             <h1>Remittances</h1>
             <p>
-              Collectors hand in their cash and press <strong>Remit</strong> in the app. Count the cash, then press{" "}
-              <strong>Cash received</strong>, or <strong>Short</strong> if it is less. Each payment is still checked on its own
-              in <Link href="/accounting/verification">Payment verification</Link>.
+              Each cash payment a collector takes is remitted with a photo in the app. It counts as{" "}
+              <strong>received</strong> once you verify that payment in{" "}
+              <Link href="/accounting/verification">Payment verification</Link> — there is no separate step here.
             </p>
           </div>
           <button className={styles.refresh} onClick={() => void load()} disabled={loading}>
@@ -175,15 +241,15 @@ export default function RemittancesPage() {
 
         {holding.length > 0 && (
           <div className={`${styles.notice} ${styles.error}`} role="status">
-            <strong>Cash not remitted from earlier days:</strong>{" "}
+            <strong>Cash still with collectors (not yet remitted):</strong>{" "}
             {holding
-              .map((h) => `${h.collector} ${formatPeso(h.amount)} (${h.payments} payment${h.payments === 1 ? "" : "s"}, since ${h.oldest})`)
+              .map((h) => `${h.collector} ${formatPeso(h.amount)} (${h.payments} payment${h.payments === 1 ? "" : "s"})`)
               .join(" · ")}
           </div>
         )}
 
         <div className={styles.tabs} role="tablist">
-          {(["submitted", "received", "short", "all"] as Filter[]).map((key) => (
+          {(["toReceive", "received", "withCollector", "all"] as Filter[]).map((key) => (
             <button
               key={key}
               role="tab"
@@ -197,80 +263,157 @@ export default function RemittancesPage() {
         </div>
 
         {visible.length === 0 ? (
-          <div className={styles.empty}>{filter === "submitted" ? "No cash waiting to be received." : "Nothing to show here."}</div>
+          <div className={styles.empty}>
+            {filter === "toReceive" ? "No remitted cash waiting to be verified." : "Nothing to show here."}
+          </div>
         ) : (
           <div className={styles.list}>
-            {visible.map((r) => {
-              const badge = r.status === "received" ? "verified" : r.status === "short" ? "rejected" : "pending";
-              return (
-                <article key={r.id} className={styles.card}>
+            {visible.map((e) => (
+              <article key={e.id} className={styles.card}>
+                <header>
+                  <div>
+                    <strong>{e.customer}</strong>
+                    <small>
+                      {e.account_id ? `${e.account_id} · ` : ""}
+                      {e.bill_type}
+                    </small>
+                  </div>
+                  <span className={`${styles.badge} ${styles[BADGE[e.bucket]]}`}>{BUCKET_LABEL[e.bucket]}</span>
+                </header>
+                <dl>
+                  <div>
+                    <dt>Amount</dt>
+                    <dd>
+                      <strong>{formatPeso(e.amount)}</strong>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Collector</dt>
+                    <dd>{e.collector}</dd>
+                  </div>
+                  {e.bucket === "received" && e.reviewed_at && (
+                    <div>
+                      <dt>Received</dt>
+                      <dd>
+                        {formatDate(e.reviewed_at)}
+                        {e.reviewed_by_name ? ` by ${e.reviewed_by_name}` : ""}
+                      </dd>
+                    </div>
+                  )}
+                  {e.bucket === "toReceive" && e.remit_at && (
+                    <div>
+                      <dt>Remitted</dt>
+                      <dd>{formatDate(e.remit_at)}</dd>
+                    </div>
+                  )}
+                </dl>
+
+                {e.bucket === "toReceive" && (
+                  <p className={styles.reason}>
+                    Collector remitted the cash. Check it, then verify this payment in{" "}
+                    <Link href="/accounting/verification">Payment verification</Link> to receive it.
+                  </p>
+                )}
+                {e.bucket === "withCollector" && (
+                  <p className={styles.reason}>Not yet remitted — the collector is still holding this cash.</p>
+                )}
+                {e.bucket === "rejected" && e.reject_reason && (
+                  <p className={styles.reason}>
+                    <strong>Rejected:</strong> {e.reject_reason}
+                  </p>
+                )}
+
+                {proofFor === e.id && proofUrls[e.id] && (
+                  <a href={proofUrls[e.id]} target="_blank" rel="noreferrer" className={styles.proof} style={{ display: "block" }}>
+                    <small style={{ display: "block", opacity: 0.7, marginBottom: 4 }}>Collector&apos;s remit photo</small>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={proofUrls[e.id]} alt="Remit photo" />
+                  </a>
+                )}
+
+                <div className={styles.actions}>
+                  {e.remit_proof_path && (
+                    <button className={styles.ghost} onClick={() => void viewProof(e)}>
+                      {proofFor === e.id ? "Hide remit photo" : "View remit photo"}
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+
+        {batches.length > 0 && (
+          <>
+            <section className={styles.hero} style={{ marginTop: 28 }}>
+              <div>
+                <h2 style={{ margin: 0 }}>Older batch remittances</h2>
+                <p>
+                  From the previous &ldquo;Remit all&rdquo; flow. Count the cash and clear each one: press{" "}
+                  <strong>Cash received</strong>, or <strong>Short</strong> if it is less. Their individual payments are
+                  verified on their own in <Link href="/accounting/verification">Payment verification</Link>.
+                </p>
+              </div>
+            </section>
+            <div className={styles.list}>
+              {batches.map((b) => (
+                <article key={b.id} className={styles.card}>
                   <header>
                     <div>
-                      <strong>{r.collector}</strong>
+                      <strong>{b.collector}</strong>
                       <small>
-                        Remitted {formatDate(r.created_at)} · {r.payments} payment{r.payments === 1 ? "" : "s"}
+                        Remitted {formatDate(b.created_at)} · {b.payments} payment{b.payments === 1 ? "" : "s"}
                       </small>
                     </div>
-                    <span className={`${styles.badge} ${styles[badge]}`}>{LABELS[r.status as Filter]}</span>
+                    <span className={`${styles.badge} ${styles.pending}`}>To receive</span>
                   </header>
                   <dl>
                     <div>
                       <dt>Cash to hand in</dt>
                       <dd>
-                        <strong>{formatPeso(r.amount)}</strong>
+                        <strong>{formatPeso(b.amount)}</strong>
                       </dd>
                     </div>
-                    {r.received_amount !== null && (
-                      <div>
-                        <dt>Received</dt>
-                        <dd>
-                          {formatPeso(r.received_amount)}
-                          {r.received_by_name ? ` by ${r.received_by_name}` : ""}
-                        </dd>
-                      </div>
-                    )}
                   </dl>
-                  {r.note && (
-                    <p className={styles.reason}>
-                      <strong>Note:</strong> {r.note}
-                    </p>
-                  )}
                   {staffRoles.includes("admin") && (
                     <div className={styles.actions}>
                       <button
                         className={styles.ghost}
                         title="Delete a test or wrong remittance. Its cash goes back to not remitted."
                         onClick={() =>
-                          void recordDelete({ table: "collector_remittances", id: r.id, what: `this remittance (${formatPeso(r.amount)})`, isAdmin: true }).then((ok) => ok && void load())
+                          void recordDelete({
+                            table: "collector_remittances",
+                            id: b.id,
+                            what: `this remittance (${formatPeso(b.amount)})`,
+                            isAdmin: true,
+                          }).then((ok) => ok && void load())
                         }
                       >
                         Delete
                       </button>
                     </div>
                   )}
-                  {r.status === "submitted" && (
-                    <div className={styles.actions}>
-                      <button
-                        className={styles.reject}
-                        disabled={busyId === r.id}
-                        onClick={() => {
-                          setShort(r);
-                          setShortAmount("");
-                          setShortNote("");
-                          setDialogError("");
-                        }}
-                      >
-                        Short
-                      </button>
-                      <button className={styles.verify} disabled={busyId === r.id} onClick={() => void review(r, Number(r.amount), "")}>
-                        {busyId === r.id ? "Working…" : `Cash received ${formatPeso(r.amount)}`}
-                      </button>
-                    </div>
-                  )}
+                  <div className={styles.actions}>
+                    <button
+                      className={styles.reject}
+                      disabled={busyId === b.id}
+                      onClick={() => {
+                        setShort(b);
+                        setShortAmount("");
+                        setShortNote("");
+                        setDialogError("");
+                      }}
+                    >
+                      Short
+                    </button>
+                    <button className={styles.verify} disabled={busyId === b.id} onClick={() => void reviewBatch(b, Number(b.amount), "")}>
+                      {busyId === b.id ? "Working…" : `Cash received ${formatPeso(b.amount)}`}
+                    </button>
+                  </div>
                 </article>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+          </>
         )}
       </div>
 
@@ -305,7 +448,7 @@ export default function RemittancesPage() {
               <button
                 className={styles.reject}
                 disabled={Boolean(busyId) || shortAmount === "" || !shortNote.trim()}
-                onClick={() => void review(short, Number(shortAmount), shortNote)}
+                onClick={() => void reviewBatch(short, Number(shortAmount), shortNote)}
               >
                 {busyId ? "Saving…" : "Save as short"}
               </button>

@@ -8,10 +8,12 @@ import { formatDate, formatPeso } from "@/lib/format";
 import { recordDelete } from "@/lib/recordDelete";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
+import { CameraCapture } from "../../components/CameraCapture";
 import styles from "../verification/verification.module.css";
 
 type Reward = {
   id: string;
+  tenant_id: string | null;
   staff: string;
   customer: string;
   amount: number;
@@ -20,6 +22,7 @@ type Reward = {
   paid_at: string | null;
   paid_by_name: string | null;
   note: string | null;
+  payout_proof_path: string | null;
 };
 type Filter = "Eligible" | "Paid" | "all";
 const LABELS: Record<Filter, string> = { Eligible: "To pay", Paid: "Paid", all: "All" };
@@ -50,6 +53,14 @@ export default function StaffReferralsPage() {
   const [rows, setRows] = useState<Reward[]>([]);
   const [filter, setFilter] = useState<Filter>("Eligible");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<Reward | null>(null);
+  const [proofBlob, setProofBlob] = useState<Blob | null>(null);
+  const [dialogError, setDialogError] = useState("");
+
+  async function viewProof(path: string) {
+    const { data } = await supabase.storage.from("expense-proofs").createSignedUrl(path, 600);
+    if (data?.signedUrl) window.open(data.signedUrl, "_blank", "noopener");
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -106,17 +117,36 @@ export default function StaffReferralsPage() {
   }, [rows]);
   const visible = useMemo(() => rows.filter((r) => filter === "all" || r.status === filter), [rows, filter]);
 
-  async function pay(r: Reward) {
-    if (!window.confirm(`Pay ${formatPeso(r.amount)} cash to ${r.staff} now?`)) return;
-    setBusyId(r.id);
-    setNotice(null);
+  function openPay(r: Reward) {
+    if (busyId) return;
     setError(null);
+    setNotice(null);
+    setProofBlob(null);
+    setDialogError("");
+    setDialog(r);
+  }
+
+  async function confirmPay() {
+    const r = dialog;
+    if (!r) return;
+    if (!proofBlob || !r.tenant_id) {
+      setDialogError("Take a photo of the cash payout as proof before marking it paid.");
+      return;
+    }
+    setBusyId(r.id);
+    setDialogError("");
     try {
-      await api({ method: "POST", body: JSON.stringify({ id: r.id }) });
+      const path = `${r.tenant_id}/${crypto.randomUUID()}.jpg`;
+      const up = await supabase.storage
+        .from("expense-proofs")
+        .upload(path, proofBlob, { upsert: false, contentType: "image/jpeg" });
+      if (up.error) throw new Error(`Could not upload the proof photo: ${up.error.message}`);
+      await api({ method: "POST", body: JSON.stringify({ id: r.id, proofPath: path }) });
+      setDialog(null);
       setNotice(`Paid ${formatPeso(r.amount)} to ${r.staff}. They get a notification.`);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The request failed.");
+      setDialogError(err instanceof Error ? err.message : "The request failed.");
     } finally {
       setBusyId(null);
     }
@@ -217,9 +247,16 @@ export default function StaffReferralsPage() {
                     </button>
                   </div>
                 )}
+                {r.status === "Paid" && r.payout_proof_path && (
+                  <div className={styles.actions}>
+                    <button className={styles.ghost} onClick={() => void viewProof(r.payout_proof_path!)}>
+                      View proof
+                    </button>
+                  </div>
+                )}
                 {r.status === "Eligible" && (
                   <div className={styles.actions}>
-                    <button className={styles.verify} disabled={busyId === r.id} onClick={() => void pay(r)}>
+                    <button className={styles.verify} disabled={busyId === r.id} onClick={() => openPay(r)}>
                       {busyId === r.id ? "Working…" : `Paid ${formatPeso(r.amount)} cash`}
                     </button>
                   </div>
@@ -229,6 +266,40 @@ export default function StaffReferralsPage() {
           </div>
         )}
       </div>
+
+      {dialog && (
+        <div className={styles.modalBackdrop} role="presentation" onClick={() => !busyId && setDialog(null)}>
+          <div
+            className={styles.modal}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mark staff reward paid"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2>Pay {formatPeso(dialog.amount)} cash</h2>
+            <p className={styles.modalLead}>
+              Hand <strong>{formatPeso(dialog.amount)}</strong> cash to <strong>{dialog.staff}</strong> (referred{" "}
+              {dialog.customer}), then take a photo of the payout as proof. The photo is required.
+            </p>
+            <CameraCapture
+              captured={Boolean(proofBlob)}
+              onCapture={(blob) => setProofBlob(blob)}
+              onClear={() => setProofBlob(null)}
+            />
+
+            {dialogError && <div className={styles.modalError}>{dialogError}</div>}
+
+            <div className={styles.modalActions}>
+              <button className={styles.ghost} disabled={Boolean(busyId)} onClick={() => setDialog(null)}>
+                Cancel
+              </button>
+              <button className={styles.verify} disabled={Boolean(busyId)} onClick={() => void confirmPay()}>
+                {busyId ? "Working…" : "Mark as paid"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
