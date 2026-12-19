@@ -236,6 +236,10 @@ export default function ClientDetailPage() {
   });
   const saveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const [fieldSaveStatus, setFieldSaveStatus] = useState<Record<string, SaveStatus>>({});
+  // Service Plan is set automatically from the customer's application when the install
+  // completes; we show what they applied for meanwhile, and admins can override.
+  const [appliedPlan, setAppliedPlan] = useState<string | null>(null);
+  const [planNames, setPlanNames] = useState<string[]>([]);
   const [lightboxPhoto, setLightboxPhoto] = useState<{
     url: string;
     alt: string;
@@ -372,6 +376,40 @@ export default function ClientDetailPage() {
       }
       if (!mounted) return;
       setClient(clientData as Client);
+      // Plan catalog for the admin override, and the plan the customer applied for
+      // (shown read-only until the install completes and it applies automatically).
+      const tenantId = (clientData as { tenant_id?: string }).tenant_id;
+      void (async () => {
+        const [{ data: planRows }, { data: srRows }] = await Promise.all([
+          supabase
+            .from("internet_plans")
+            .select("plan_name")
+            .eq("tenant_id", tenantId ?? "")
+            .eq("active", true)
+            .order("plan_name"),
+          supabase
+            .from("service_requests")
+            .select("requested_plan, created_at")
+            .eq("client_id", id)
+            .eq("request_type", "plan_change")
+            .order("created_at", { ascending: false })
+            .limit(5),
+        ]);
+        if (!mounted) return;
+        setPlanNames(
+          Array.from(
+            new Set(
+              ((planRows ?? []) as { plan_name: string | null }[])
+                .map((r) => r.plan_name)
+                .filter((n): n is string => !!n),
+            ),
+          ),
+        );
+        const applied = ((srRows ?? []) as { requested_plan: string | null }[])
+          .map((r) => r.requested_plan)
+          .find((p): p is string => !!p && p.trim() !== "");
+        setAppliedPlan(applied ?? null);
+      })();
       setLocationForm({
         map_location: clientData.map_location || "",
         latitude:
@@ -1423,11 +1461,13 @@ export default function ClientDetailPage() {
                 saveStatus={fieldSaveStatus.area}
                 onChange={(value) => saveClientField("area", value)}
               />
-              <EditableField
-                label="Service Plan"
-                value={client.plan_name}
+              <PlanField
+                current={client.plan_name}
+                applied={appliedPlan}
+                isAdmin={isAdmin}
+                plans={planNames}
                 saveStatus={fieldSaveStatus.plan_name}
-                onChange={(value) => saveClientField("plan_name", value)}
+                onSet={(value) => saveClientField("plan_name", value)}
               />
               <EditableField
                 label="PPPoE Username"
@@ -2407,6 +2447,93 @@ function PanelHeader({
 // Technicians may only change installation status and location (the database
 // enforces this), so for them the detail fields are shown read-only.
 const ReadOnlyFields = createContext(false);
+
+// Service Plan is read-only: it is set automatically from the customer's application
+// when the installation is completed (installation_job_done). We show the plan they
+// applied for meanwhile; an admin can override it by picking from the catalog.
+function PlanField({
+  current,
+  applied,
+  isAdmin,
+  plans,
+  saveStatus,
+  onSet,
+}: {
+  current?: string | null;
+  applied?: string | null;
+  isAdmin: boolean;
+  plans: string[];
+  saveStatus?: SaveStatus;
+  onSet: (value: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const options = Array.from(new Set([...(current ? [current] : []), ...plans]));
+  return (
+    <label className="editableField">
+      <span>Service Plan</span>
+      <div className="editableInputWrap">
+        {editing ? (
+          <select
+            autoFocus
+            value={current || ""}
+            onChange={(e) => {
+              if (e.target.value) onSet(e.target.value);
+              setEditing(false);
+            }}
+            onBlur={() => setEditing(false)}
+            aria-label="Service Plan"
+          >
+            <option value="">Select plan…</option>
+            {options.map((p) => (
+              <option key={p} value={p}>
+                {planLabel(p)}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            value={current ? planLabel(current) : applied ? `Applied for ${planLabel(applied)}` : ""}
+            placeholder="No plan selected in the app yet"
+            aria-label="Service Plan"
+            readOnly
+          />
+        )}
+        {saveStatus && saveStatus !== "idle" && (
+          <em className={saveStatus}>
+            {saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved" : "Failed"}
+          </em>
+        )}
+      </div>
+      <small>
+        {current
+          ? "Set automatically from the customer’s application when the installation was completed."
+          : applied
+            ? `Applies ${planLabel(applied)} automatically when the installation is completed.`
+            : "The customer selects this in the app; it applies when the installation is completed."}
+        {isAdmin && !editing && (
+          <>
+            {" · "}
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              style={{
+                background: "none",
+                border: 0,
+                padding: 0,
+                font: "inherit",
+                color: "inherit",
+                textDecoration: "underline",
+                cursor: "pointer",
+              }}
+            >
+              {current ? "Change plan (admin)" : "Set plan (admin)"}
+            </button>
+          </>
+        )}
+      </small>
+    </label>
+  );
+}
 
 function EditableField({
   label,
