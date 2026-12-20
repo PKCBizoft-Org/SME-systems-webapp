@@ -1,0 +1,13 @@
+{
+  "name": "PKC BIZOFT",
+  "short_name": "PKC BIZOFT",
+  "description": "PKC BIZOFT business systems portal.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#02080c",
+  "theme_color": "#02080c",
+  "icons": [
+    { "src": "/pkc-logo.webp", "sizes": "512x512", "type": "image/webp", "purpose": "any maskable" }
+  ]
+}

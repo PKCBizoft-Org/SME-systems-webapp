@@ -12,6 +12,7 @@ import { StaffGuard } from "./StaffGuard";
 import { BusinessLockGate } from "./BusinessLockGate";
 import { PlanGate, PlanPill } from "./PlanGate";
 import { GlobalSearch } from "./GlobalSearch";
+import { NotificationToggle } from "./NotificationToggle";
 import { YesNoDialog } from "./YesNoDialog";
 import { clearBusinessName, useBusinessLogo, useBusinessName } from "./useBusinessName";
 
@@ -341,6 +342,8 @@ export function StaffHeader({ current, roles }: { current: StaffSection; roles: 
       <div className={styles.searchSlot}>
         <GlobalSearch roles={roles} />
       </div>
+
+      <NotificationToggle />
 
       <Link
         href="/account"
