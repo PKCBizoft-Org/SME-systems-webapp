@@ -31,6 +31,8 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://bizoftph.com"),
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "PKC BIZOFT", statusBarStyle: "black-translucent" },
   title: {
     default: "PKC BIZOFT | Business Systems Solutions",
     template: "%s | PKC BIZOFT",
