@@ -19,7 +19,7 @@ begin
   if not public.tenant_has_feature(cs.tenant_id, 'router') then
     raise exception 'feature_not_in_plan' using hint = 'router';
   end if;
-  if p_action not in ('create', 'change_profile', 'suspend', 'reconnect', 'disconnect') then
+  if p_action is null or p_action not in ('create', 'change_profile', 'suspend', 'reconnect', 'disconnect') then
     raise exception 'Unknown action.';
   end if;
   if cs.device_id is null then raise exception 'Pick the router for this line first.'; end if;
