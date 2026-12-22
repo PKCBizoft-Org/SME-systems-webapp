@@ -188,7 +188,11 @@ export default function SignupPage() {
     void supabase.auth.getUser().then(({ data }) => {
       if (!active || !data.user?.email_confirmed_at) return;
       setEmail(data.user.email ?? "");
-      if (data.user.user_metadata?.registration_pending) setStage("details");
+      if (data.user.user_metadata?.registration_pending) {
+        if (data.user.user_metadata.business) setBusiness(data.user.user_metadata.business);
+        if (data.user.user_metadata.referral_code) setReferralCode(data.user.user_metadata.referral_code);
+        setStage("details");
+      }
     });
     return () => { active = false };
   }, [supabase]);
@@ -204,7 +208,11 @@ export default function SignupPage() {
     try {
       const { data, error: signupError } = await supabase.auth.signUp({
         email: mail, password,
-        options: { emailRedirectTo: window.location.origin + "/login", data: { registration_pending: true } }
+        options: { emailRedirectTo: window.location.origin + "/login", data: {
+          registration_pending: true,
+          ...(business ? { business } : {}),
+          ...(referralCode.trim() ? { referral_code: referralCode.trim().toUpperCase() } : {})
+        } }
       });
       if (signupError) throw signupError;
       if (data.user?.identities?.length === 0) return setError("This email may already have an account. Sign in or reset your password.");
