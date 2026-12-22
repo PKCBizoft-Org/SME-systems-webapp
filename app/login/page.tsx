@@ -109,7 +109,7 @@ export default function LoginPage() {
       return;
     }
 
-    const destination = signInData.user ? await homeForUser(supabase, signInData.user.id) : "/clients";
+    const destination = signInData.user?.user_metadata?.registration_pending ? "/login/SignUp" : signInData.user ? await homeForUser(supabase, signInData.user.id) : "/clients";
 
     // Anyone with a staff role must pass the email code and secondary
     // password before they are let in.
