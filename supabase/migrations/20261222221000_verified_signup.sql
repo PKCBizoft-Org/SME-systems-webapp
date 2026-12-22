@@ -24,7 +24,8 @@ begin
   if nullif(btrim(meta->>'full_name'), '') is null
      or nullif(btrim(meta->>'mobile_number'), '') is null
      or nullif(btrim(meta->>'barangay_code'), '') is null
-     or nullif(btrim(meta->>'city_municipality_code'), '') is null then
+     or nullif(btrim(meta->>'city_municipality_code'), '') is null
+     or nullif(btrim(meta->>'terms_accepted_at'), '') is null then
     raise exception 'Complete your customer details.';
   end if;
 
