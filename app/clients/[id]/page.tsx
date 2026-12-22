@@ -375,8 +375,7 @@ export default function ClientDetailPage() {
       }
       if (!mounted) return;
       setClient(clientData as Client);
-      // Plan catalog for the admin override, and the plan the customer applied for
-      // (shown read-only until the install completes and it applies automatically).
+      // Plan catalog for the admin override, and the plan the customer applied for.
       const tenantId = (clientData as { tenant_id?: string }).tenant_id;
       void (async () => {
         const [{ data: planRows }, { data: srRows }] = await Promise.all([
@@ -2448,9 +2447,8 @@ function PanelHeader({
 // enforces this), so for them the detail fields are shown read-only.
 const ReadOnlyFields = createContext(false);
 
-// Service Plan is read-only: it is set automatically from the customer's application
-// when the installation is completed (installation_job_done). Show the selected
-// application plan while it is pending; an admin can override it.
+// Show the plan selected in the customer's submitted application immediately.
+// An admin can change it when needed.
 function PlanField({
   current,
   applied,
@@ -2506,10 +2504,10 @@ function PlanField({
       </div>
       <small>
         {current
-          ? "Set automatically from the customer’s application when the installation was completed."
+          ? "Selected service plan for this line."
           : applied
-            ? `Applies ${planLabel(applied)} automatically when the installation is completed.`
-            : "The customer selects this in the app; it applies when the installation is completed."}
+            ? `Customer applied for ${planLabel(applied)}. Set the line plan before provisioning.`
+            : "The selected plan appears here when the customer submits an application."}
         {isAdmin && !editing && (
           <>
             {" · "}
