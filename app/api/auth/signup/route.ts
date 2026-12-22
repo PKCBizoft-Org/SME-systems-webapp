@@ -37,6 +37,25 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Your password must be at least 8 characters.' }, { status: 400 })
   }
 
+  if (body.email_only === true) {
+    const existing = await findUserByEmail(admin, email)
+    if (existing) {
+      return NextResponse.json({ error: 'This email already has an account or a pending registration. Sign in or request a new code.' }, { status: 409 })
+    }
+    const { data, error } = await admin.auth.admin.createUser({
+      email, password, email_confirm: false,
+      user_metadata: {
+        registration_pending: true,
+        ...(typeof body.business === 'string' ? { business: body.business.trim() } : {}),
+        ...(typeof body.referral_code === 'string' ? { referral_code: body.referral_code.trim().toUpperCase() } : {}),
+      },
+    })
+    if (error || !data.user) return NextResponse.json({ error: error?.message || 'Could not start registration.' }, { status: 400 })
+    const issued = await issueSignupCode(admin, data.user.id, email)
+    if (!issued.ok) return NextResponse.json({ error: issued.error }, { status: issued.status })
+    return NextResponse.json({ ok: true, email })
+  }
+
   const metadata: Record<string, unknown> = {}
   const incoming = body.metadata && typeof body.metadata === 'object' ? body.metadata : {}
   for (const key of META_KEYS) {

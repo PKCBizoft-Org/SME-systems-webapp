@@ -236,8 +236,7 @@ export default function ClientDetailPage() {
   });
   const saveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const [fieldSaveStatus, setFieldSaveStatus] = useState<Record<string, SaveStatus>>({});
-  // Service Plan is set automatically from the customer's application when the install
-  // completes; we show what they applied for meanwhile, and admins can override.
+  // Show the selected application plan while installation is pending.
   const [appliedPlan, setAppliedPlan] = useState<string | null>(null);
   const [planNames, setPlanNames] = useState<string[]>([]);
   const [lightboxPhoto, setLightboxPhoto] = useState<{
@@ -389,7 +388,7 @@ export default function ClientDetailPage() {
             .order("plan_name"),
           supabase
             .from("service_requests")
-            .select("requested_plan, created_at")
+            .select("requested_plan, status, created_at")
             .eq("client_id", id)
             .eq("request_type", "plan_change")
             .order("created_at", { ascending: false })
@@ -405,7 +404,8 @@ export default function ClientDetailPage() {
             ),
           ),
         );
-        const applied = ((srRows ?? []) as { requested_plan: string | null }[])
+        const applied = ((srRows ?? []) as { requested_plan: string | null; status: string | null }[])
+          .filter((r) => !['cancelled', 'canceled', 'rejected', 'withdrawn'].includes((r.status ?? '').toLowerCase()))
           .map((r) => r.requested_plan)
           .find((p): p is string => !!p && p.trim() !== "");
         setAppliedPlan(applied ?? null);
@@ -2449,8 +2449,8 @@ function PanelHeader({
 const ReadOnlyFields = createContext(false);
 
 // Service Plan is read-only: it is set automatically from the customer's application
-// when the installation is completed (installation_job_done). We show the plan they
-// applied for meanwhile; an admin can override it by picking from the catalog.
+// when the installation is completed (installation_job_done). Show the selected
+// application plan while it is pending; an admin can override it.
 function PlanField({
   current,
   applied,
@@ -2467,7 +2467,7 @@ function PlanField({
   onSet: (value: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
-  const options = Array.from(new Set([...(current ? [current] : []), ...plans]));
+  const options = Array.from(new Set([...(current ? [current] : []), ...(applied ? [applied] : []), ...plans]));
   return (
     <label className="editableField">
       <span>Service Plan</span>
@@ -2475,7 +2475,7 @@ function PlanField({
         {editing ? (
           <select
             autoFocus
-            value={current || ""}
+            value={current || applied || ""}
             onChange={(e) => {
               if (e.target.value) onSet(e.target.value);
               setEditing(false);

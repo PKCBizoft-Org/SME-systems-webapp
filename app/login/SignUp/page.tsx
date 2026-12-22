@@ -1,8 +1,6 @@
 "use client";
 
-/* Sign up, in the same dark, clean look as the login page (shares login.module.css).
-   The sign-up steps are unchanged: PSGC address dropdowns, password checks with the
-   keep-or-strengthen choice, terms consent, then supabase.auth.signUp. */
+/* Verify email, then collect customer details and create the customer record. */
 /* eslint-disable @next/next/no-html-link-for-pages */
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
@@ -58,16 +56,10 @@ export default function SignupPage() {
   const [barangays, setBarangays] = useState<Location[]>([]);
   const [loadingLocations, setLoadingLocations] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  // Weak-password flow: the warning only appears once the user has left the
-  // password field, and it needs an explicit choice (keep it or strengthen it).
-  const [pwTouched, setPwTouched] = useState(false);
-  const [keepWeak, setKeepWeak] = useState(false);
   const [agreed, setAgreed] = useState(false);
-  const [generated, setGenerated] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
+  const [stage, setStage] = useState<"email" | "confirm" | "details">("email");
+  const [pendingEmail, setPendingEmail] = useState("");
   const [success, setSuccess] = useState("");
 
   // The dropdowns are backed by the full Philippine geographic hierarchy stored in
@@ -191,83 +183,52 @@ export default function SignupPage() {
     .filter(Boolean)
     .join(", ");
 
-  const emailLooksValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-  const passwordChecks = {
-    length: password.length >= 8,
-    mixed: /[a-z]/.test(password) && /[A-Z]/.test(password),
-    number: /\d/.test(password),
-    special: /[^A-Za-z0-9]/.test(password),
-  };
-  const allChecksPass = Object.values(passwordChecks).every(Boolean);
-  const passwordWeak = password.length > 0 && !allChecksPass;
-  const missingChecks = [
-    !passwordChecks.length && "at least 8 characters",
-    !passwordChecks.mixed && "upper and lowercase letters",
-    !passwordChecks.number && "a number",
-    !passwordChecks.special && "a special character",
-  ].filter(Boolean) as string[];
-  const showWeakWarning = passwordWeak && pwTouched && !keepWeak;
+  useEffect(() => {
+    let active = true;
+    void supabase.auth.getUser().then(({ data }) => {
+      if (!active || !data.user?.email_confirmed_at) return;
+      setEmail(data.user.email ?? "");
+      if (data.user.user_metadata?.registration_pending) {
+        if (data.user.user_metadata.business) setBusiness(data.user.user_metadata.business);
+        if (data.user.user_metadata.referral_code) setReferralCode(data.user.user_metadata.referral_code);
+        setStage("details");
+      }
+    });
+    return () => { active = false };
+  }, [supabase]);
 
-  function suggestStrongPassword() {
-    const sets = [
-      "abcdefghijkmnopqrstuvwxyz",
-      "ABCDEFGHJKLMNPQRSTUVWXYZ",
-      "23456789",
-      "!@#$%^&*-_+=",
-    ];
-    const all = sets.join("");
-    const rand = (max: number) => crypto.getRandomValues(new Uint32Array(1))[0] % max;
-    const pick = (chars: string) => chars[rand(chars.length)];
-    // One of each kind guaranteed, the rest random, then shuffled.
-    const out = sets.map(pick);
-    while (out.length < 14) out.push(pick(all));
-    for (let i = out.length - 1; i > 0; i--) {
-      const j = rand(i + 1);
-      [out[i], out[j]] = [out[j], out[i]];
-    }
-    const next = out.join("");
-    setPassword(next);
-    setConfirmPassword(next);
-    setShowPassword(true);
-    setShowConfirmPassword(true);
-    setKeepWeak(false);
-    setPwTouched(true);
-    setGenerated(true);
-    setCopied(false);
+  async function handleEmailSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const mail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return setError("Enter a valid email.");
+    if (password.length < 8) return setError("Password must be at least 8 characters.");
+    if (password !== confirmPassword) return setError("Passwords do not match.");
     setError("");
-  }
-
-  async function copyPassword() {
+    setSubmitting(true);
     try {
-      await navigator.clipboard.writeText(password);
-      setCopied(true);
-    } catch {
-      // Clipboard can be unavailable (insecure context); the password is visible to copy by hand.
-    }
+      const { data, error: signupError } = await supabase.auth.signUp({
+        email: mail, password,
+        options: { emailRedirectTo: window.location.origin + "/login", data: {
+          registration_pending: true,
+          ...(business ? { business } : {}),
+          ...(referralCode.trim() ? { referral_code: referralCode.trim().toUpperCase() } : {})
+        } }
+      });
+      if (signupError) throw signupError;
+      if (data.user?.identities?.length === 0) return setError("This email may already have an account. Sign in or reset your password.");
+      if (data.session) { setStage("details"); return; }
+      setPendingEmail(mail); setStage("confirm");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not send confirmation email."); }
+    finally { setSubmitting(false); }
   }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
-    setSuccess("");
-    const name = fullName.trim(),
-      mail = email.trim().toLowerCase(),
-      p = purok.trim();
-    if (!name) return setError("Please enter your full name.");
-    if (!mail) return setError("Please enter your email address.");
+    const name = fullName.trim(), p = purok.trim();
     const cleanMobile = mobile.replace(/[\s-]/g, "");
-    if (!/^(\+63|0)9\d{9}$/.test(cleanMobile))
-      return setError("Please enter a valid mobile number, like 09123456789. This is the number you use for GCash.");
-    if (password.length < 8)
-      return setError("Password must be at least 8 characters.");
-    if (password !== confirmPassword)
-      return setError("Passwords do not match.");
-    if (passwordWeak && !keepWeak) {
-      setPwTouched(true);
-      return setError(
-        "Your password does not meet all the recommended standards. Choose \"Keep my password\" or \"Make it stronger\" under Password.",
-      );
-    }
+    if (!name) return setError("Please enter your full name.");
+    if (!/^(\+63|0)9\d{9}$/.test(cleanMobile)) return setError("Please enter a valid mobile number.");
     if (!regionCode || !provinceCode || !cityCode || !barangayCode)
       return setError(
         "Please complete your Region, Province, City/Municipality, and Barangay.",
@@ -279,39 +240,23 @@ export default function SignupPage() {
       return setError("Please accept the Terms and Conditions and the Privacy Policy to continue.");
     setSubmitting(true);
     try {
-      const { data, error } = await supabase.auth.signUp({
-        email: mail,
-        password,
-        options: {
-          emailRedirectTo:
-            typeof window !== "undefined"
-              ? `${window.location.origin}/login`
-              : undefined,
-          data: {
-            full_name: name,
-            mobile_number: cleanMobile.startsWith("+63") ? `0${cleanMobile.slice(3)}` : cleanMobile,
-            purok: p,
-            barangay_code: barangayCode,
-            city_municipality_code: cityCode,
-            province_code: provinceCode,
-            region_code: regionCode,
-            terms_accepted_at: new Date().toISOString(),
-            terms_version: "2026-10-15",
-            ...(business ? { business } : {}),
-            ...(referralCode.trim() ? { referral_code: referralCode.trim().toUpperCase() } : {}),
-          },
-        },
-      });
-      if (error) throw error;
-      if (data.session) {
-        setSuccess(
-          "Account created successfully. Your account is pending organization approval.",
-        );
-        window.setTimeout(() => router.replace("/login"), 1800);
-      } else
-        setSuccess(
-          "Account created. Please check your email to confirm your account, then sign in.",
-        );
+      const { data: userResult, error: userError } = await supabase.auth.getUser();
+      if (userError || !userResult.user?.email_confirmed_at) throw new Error("Confirm your email first.");
+      const { error: updateError } = await supabase.auth.updateUser({ data: {
+        full_name: name, mobile_number: cleanMobile.startsWith("+63") ? "0" + cleanMobile.slice(3) : cleanMobile,
+        purok: p, barangay_code: barangayCode, city_municipality_code: cityCode,
+        province_code: provinceCode, region_code: regionCode,
+        terms_accepted_at: new Date().toISOString(), terms_version: "2026-10-15",
+        ...(business ? { business } : {}),
+        ...(referralCode.trim() ? { referral_code: referralCode.trim().toUpperCase() } : {}),
+        registration_pending: true
+      } });
+      if (updateError) throw updateError;
+      const { error: finishError } = await supabase.rpc("finish_verified_customer_signup");
+      if (finishError) throw finishError;
+      await supabase.auth.updateUser({ data: { registration_pending: false } });
+      setSuccess("Registration complete. Continue to the app to select your plan.");
+      window.setTimeout(() => router.replace("/welcome"), 1200);
     } catch (err) {
       const rawMessage =
         err instanceof Error ? err.message.toLowerCase() : "";
@@ -328,11 +273,6 @@ export default function SignupPage() {
     }
   }
 
-
-  const matchState = password && confirmPassword ? (password === confirmPassword ? "good" : "bad") : "";
-  const check = (ok: boolean, label: string) => (
-    <li className={ok ? sx.good : ""}>{ok ? "✓" : "○"} {label}</li>
-  );
 
   return (
     <div className={s.page}>
@@ -359,7 +299,22 @@ export default function SignupPage() {
             <p className={sx.already}>For customers of a business on BIZOFT. Run a business? <a href="/#contact">Talk to us</a>. Already have an account? <a href="/login">Sign in</a></p>
           </div>
 
-          <form className={sx.form} onSubmit={handleSubmit} noValidate>
+          {stage === "email" ? <form className={sx.form} onSubmit={handleEmailSubmit}>
+            <label>Email address<input className={s.input} type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required /></label>
+            <label>Password<input className={s.input} type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} required minLength={8} /></label>
+            <label>Confirm password<input className={s.input} type="password" autoComplete="new-password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} required minLength={8} /></label>
+            <button type="submit" disabled={submitting}>Send verification email</button>
+            {error && <p role="alert">{error}</p>}
+          </form> : stage === "confirm" ? <div role="status">
+            <p>Confirm the email sent to {pendingEmail}, then sign in to continue your details.</p>
+            <button type="button" onClick={async () => {
+              const { error: resendError } = await supabase.auth.resend({ type: "signup", email: pendingEmail });
+              setError(resendError?.message ?? "");
+              if (!resendError) setSuccess("Confirmation email requested.");
+            }}>Resend confirmation</button>
+            <a href="/login">Sign in after confirmation</a>
+            <p>{success || error}</p>
+          </div> : <form className={sx.form} onSubmit={handleSubmit} noValidate>
            <div className={sx.cols}>
             <div className={sx.section}>
               <h2 className={sx.sectionTitle}>Your details</h2>
@@ -370,14 +325,9 @@ export default function SignupPage() {
               </label>
               <label className={s.label}>
                 Email
-                <input className={s.input} type="email" value={email} placeholder="name@gmail.com"
-                       autoComplete="email" inputMode="email" spellCheck={false}
-                       aria-invalid={email.length > 0 && !emailLooksValid}
-                       onChange={(e) => { setEmail(e.target.value); setError(""); }} />
+                <input className={s.input} type="email" value={email} readOnly
+                       autoComplete="email" inputMode="email" spellCheck={false} />
               </label>
-              {email.length > 0 && !emailLooksValid && (
-                <p className={s.hint} role="status">Enter a complete email, like name@gmail.com.</p>
-              )}
               <label className={s.label}>
                 Mobile number (GCash)
                 <input className={s.input} type="tel" inputMode="tel" autoComplete="tel" value={mobile}
@@ -402,75 +352,6 @@ export default function SignupPage() {
               </label>
             </div>
 
-            <div className={sx.section}>
-              <h2 className={sx.sectionTitle}>Password</h2>
-              <div className={sx.stack}>
-                <label className={s.label}>
-                  Password
-                  <span className={s.inputWrap}>
-                    <input className={`${s.input} ${s.withToggle}`} type={showPassword ? "text" : "password"}
-                           value={password} placeholder="Create a password" autoComplete="new-password"
-                           onBlur={() => setPwTouched(true)}
-                           onChange={(e) => {
-                             setPassword(e.target.value);
-                             setKeepWeak(false);
-                             setGenerated(false);
-                             setCopied(false);
-                             setError("");
-                           }} />
-                    <EyeButton shown={showPassword} onClick={() => setShowPassword((v) => !v)} what="password" />
-                  </span>
-                </label>
-                <label className={s.label}>
-                  Confirm password
-                  <span className={s.inputWrap}>
-                    <input className={`${s.input} ${s.withToggle}`} type={showConfirmPassword ? "text" : "password"}
-                           value={confirmPassword} placeholder="Repeat it" autoComplete="new-password"
-                           aria-invalid={matchState === "bad"}
-                           onChange={(e) => { setConfirmPassword(e.target.value); setError(""); }} />
-                    <EyeButton shown={showConfirmPassword} onClick={() => setShowConfirmPassword((v) => !v)}
-                               what="confirmation password" />
-                  </span>
-                </label>
-              </div>
-              <ul className={sx.checks} aria-label="Password checklist">
-                {check(passwordChecks.length, "8+ characters")}
-                {check(passwordChecks.mixed, "Upper and lowercase")}
-                {check(passwordChecks.number, "Number")}
-                {check(passwordChecks.special, "Special character")}
-                <li className={matchState === "good" ? sx.good : matchState === "bad" ? sx.bad : ""}>
-                  {matchState === "good" ? "✓" : matchState === "bad" ? "!" : "○"} Passwords match
-                </li>
-              </ul>
-
-              {showWeakWarning && (
-                <div className={sx.warn} role="alert">
-                  <p><strong>Your password is weak.</strong> It is missing {missingChecks.join(", ")}. A stronger
-                    password better protects your account and billing details.</p>
-                  <div className={sx.actions}>
-                    <button type="button" className={`${s.btn} ${sx.small}`} onClick={suggestStrongPassword}>
-                      Make it stronger
-                    </button>
-                    <button type="button" className={sx.ghost} onClick={() => setKeepWeak(true)}>
-                      Keep my password
-                    </button>
-                  </div>
-                </div>
-              )}
-              {passwordWeak && keepWeak && (
-                <p className={s.note} role="status">
-                  Keeping your current password. You can reset it any time with Forgot password in the app.
-                </p>
-              )}
-              {generated && allChecksPass && (
-                <div className={`${s.note} ${sx.inline}`} role="status">
-                  <span>Strong password filled in. Save it somewhere safe.</span>
-                  <button type="button" className={sx.ghost} onClick={copyPassword}>
-                    {copied ? "Copied ✓" : "Copy"}
-                  </button>
-                </div>
-              )}
-            </div>
 
             <div className={sx.section}>
               <h2 className={sx.sectionTitle}>Address</h2>
@@ -564,7 +445,7 @@ export default function SignupPage() {
                 </p>
               </div>
             </div>
-          </form>
+          </form>}
         </section>
       </main>
 
@@ -575,28 +456,5 @@ export default function SignupPage() {
         <a href="/cookies">Cookies</a>
       </footer>
     </div>
-  );
-}
-
-function EyeButton({ shown, onClick, what }: { shown: boolean; onClick: () => void; what: string }) {
-  return (
-    <button type="button" className={s.toggle} onClick={onClick} aria-pressed={shown}
-            aria-label={shown ? `Hide ${what}` : `Show ${what}`}>
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        {shown ? (
-          <>
-            <path d="M3 3l18 18" />
-            <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
-            <path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c5 0 8.8 4.1 9.8 7a10.7 10.7 0 0 1-3.1 4.6" />
-            <path d="M6.3 6.3C4.5 7.5 3.3 9.1 2.2 12c1 2.9 4.8 7 9.8 7 1.1 0 2.1-.2 3-.5" />
-          </>
-        ) : (
-          <>
-            <path d="M2.5 12s3.4-6 9.5-6 9.5 6 9.5 6-3.4 6-9.5 6-9.5-6-9.5-6Z" />
-            <circle cx="12" cy="12" r="2.5" />
-          </>
-        )}
-      </svg>
-    </button>
   );
 }
