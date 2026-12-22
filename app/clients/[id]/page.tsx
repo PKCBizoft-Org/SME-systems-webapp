@@ -2467,7 +2467,7 @@ function PlanField({
   onSet: (value: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
-  const options = Array.from(new Set([...(current ? [current] : []), ...plans]));
+  const options = Array.from(new Set([...(current ? [current] : []), ...(applied ? [applied] : []), ...plans]));
   return (
     <label className="editableField">
       <span>Service Plan</span>
