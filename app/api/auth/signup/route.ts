@@ -44,7 +44,11 @@ export async function POST(request: NextRequest) {
     }
     const { data, error } = await admin.auth.admin.createUser({
       email, password, email_confirm: false,
-      user_metadata: { registration_pending: true },
+      user_metadata: {
+        registration_pending: true,
+        ...(typeof body.business === 'string' ? { business: body.business.trim() } : {}),
+        ...(typeof body.referral_code === 'string' ? { referral_code: body.referral_code.trim().toUpperCase() } : {}),
+      },
     })
     if (error || !data.user) return NextResponse.json({ error: error?.message || 'Could not start registration.' }, { status: 400 })
     const issued = await issueSignupCode(admin, data.user.id, email)
