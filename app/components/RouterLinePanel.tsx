@@ -302,7 +302,7 @@ export default function RouterLinePanel({
                   {planProfile ? (
                     <> · Plan profile: <strong style={{ color: "#cfe9ee" }}>{planProfile.profile_name}</strong></>
                   ) : !line.plan_id ? (
-                    <> · <em>No plan set yet — the plan applies automatically when the installation is completed, or an admin can set it on the Details tab.</em></>
+                    <> · <em>No plan set yet — check the application or set it on the Details tab before provisioning.</em></>
                   ) : (
                     <> · <em>No profile mapped for this plan + group on this router</em></>
                   )}
