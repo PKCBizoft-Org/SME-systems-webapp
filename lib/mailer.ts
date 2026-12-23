@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer'
+import { withTransientDnsRetry } from '@/lib/smtpRetry'
 
 // Sends mail through any SMTP account (Gmail app password, Brevo, ...).
 // Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS (and optionally SMTP_FROM).
@@ -24,15 +25,17 @@ export async function sendCodeEmail(to: string, code: string, purpose: 'login' |
         ? 'sign in to PKC NetLink'
         : 'open User Management in PKC NetLink'
 
-  await transporter.sendMail({
-    from: process.env.SMTP_FROM || `PKC NetLink <${process.env.SMTP_USER}>`,
-    to,
-    // Code first in the subject and the text: the shape Gmail and phones recognise
-    // as a one-time code (and then offer their own "Copy code" button).
-    subject: `${code} is your PKC NetLink verification code`,
-    text: `${code} is your PKC NetLink verification code.\n\nUse it to ${reason}. It expires in 10 minutes. If you did not request this, change your password and tell your administrator.`,
-    html: emailHtml(code, reason),
-  })
+  await withTransientDnsRetry(() =>
+    transporter.sendMail({
+      from: process.env.SMTP_FROM || `PKC NetLink <${process.env.SMTP_USER}>`,
+      to,
+      // Code first in the subject and the text: the shape Gmail and phones recognise
+      // as a one-time code (and then offer their own "Copy code" button).
+      subject: `${code} is your PKC NetLink verification code`,
+      text: `${code} is your PKC NetLink verification code.\n\nUse it to ${reason}. It expires in 10 minutes. If you did not request this, change your password and tell your administrator.`,
+      html: emailHtml(code, reason),
+    }),
+  )
 }
 
 // Table-based layout with inline styles so it renders in Gmail, Outlook and phones.
