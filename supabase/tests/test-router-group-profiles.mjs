@@ -18,6 +18,7 @@ await db.exec(`
   language sql stable security definer set search_path = public as $f$
     select exists (select 1 from public.platform_admins pa where pa.user_id = auth.uid());
   $f$;
+  alter table public.repair_records add column if not exists arrived_at timestamptz;
   alter table public.repair_job_crew add column if not exists repair_id uuid, add column if not exists user_id uuid, add column if not exists status text;
 `)
 await applyMigrations(db, [
@@ -99,6 +100,13 @@ async function addLine(router, group, { plan = 'G1_P750', installed = false } = 
   }
   return { client, service }
 }
+// What the technician's app does: the job is closed, and installation_job_done switches the line on.
+async function closeInstallJob(client) {
+  const job = (await one(
+    `insert into public.repair_records (client_id, status, problem_description, job_type, technician_user_id)
+     values ($1, 'In Progress', 'New installation', 'installation', $2) returning id`, [client, TECH])).id
+  await db.query(`update public.repair_records set status = 'Completed' where id = $1`, [job])
+}
 const every = [['A', 'G1'], ['A', 'G2'], ['B', 'G1'], ['B', 'G2']]
 
 section('Install finish')
@@ -109,6 +117,12 @@ for (const [router, group] of every) {
     eq(await commands(service), `create:${group}-P750`, 'commands')
   })
 }
+await t('closing the installation job creates a G2 line on G2, once', async () => {
+  const { client, service } = await addLine('A', 'G2')
+  await closeInstallJob(client)
+  eq((await one(`select status from public.client_services where id = $1`, [service])).status, 'active', 'line status')
+  eq(await commands(service), 'create:G2-P750', 'commands')
+})
 await t('staff provision a G2 line, then the technician finishes it: still G2 (2026-12-23)', async () => {
   const { client, service } = await addLine('A', 'G2', { plan: 'G1_P1500' })
   await queue(ADMIN, service, 'create')
@@ -164,6 +178,12 @@ const activate = (service) =>
 await t('install finish is refused with the group in the message', async () => {
   const { service } = await addLine('A', 'G2', { plan: 'G1_P2000' })
   await rejects(() => activate(service), /CCR_A has no profile for plan G1_P2000 on G2/)
+  eq(await commands(service), '', 'commands')
+})
+await t('closing the installation job is refused too, and the customer is not switched on', async () => {
+  const { client, service } = await addLine('A', 'G2', { plan: 'G1_P2000' })
+  await rejects(() => closeInstallJob(client), /CCR_A has no profile for plan G1_P2000 on G2/)
+  eq((await one(`select account_status from public.clients where id = $1`, [client])).account_status, 'Inactive', 'account')
   eq(await commands(service), '', 'commands')
 })
 await t('the other group on the same router and plan still works', async () => {
