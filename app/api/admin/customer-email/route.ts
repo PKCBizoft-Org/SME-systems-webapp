@@ -57,5 +57,12 @@ export async function POST(request: NextRequest) {
     const { error } = await db.from('clients').update({ email: email || null }).eq('id', clientId)
     if (error) return bad(error.message)
   }
+  // This runs without a signed-in database user, so the history row is written here.
+  if ((client.email || '') !== email) {
+    await db.from('audit_log').insert({
+      tenant_id: client.tenant_id, client_id: clientId, changed_by_email: caller.user.email || 'Unknown',
+      field_name: 'email', old_value: client.email, new_value: email || null,
+    })
+  }
   return NextResponse.json({ ok: true, email: email || null, loginChanged })
 }
