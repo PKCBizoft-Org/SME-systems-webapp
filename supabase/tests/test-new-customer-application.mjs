@@ -1,6 +1,8 @@
-// A new customer applies for a plan in the app (submit_plan_purchase_v2, with the customer's own
-// login). The database then puts the plan on their pending line; that step must not trip the guards
-// that stop customers from editing their plan by hand (every application failed on 2026-12-24).
+// New customers and new lines, up to the finished installation.
+//  * A new customer applies for a plan in the app (submit_plan_purchase_v2, with their own login) and
+//    the database puts the plan on their pending line. That step must not trip the guards that stop
+//    customers from editing their plan by hand (every application failed on 2026-12-24).
+//  * Staff "Add line" (admin_add_line_as) must save one service line, not two (2026-12-23).
 import { createDb, asUser } from './lib.mjs'
 import { applyMigrations } from './migrate.mjs'
 import { ID, seed } from './seed.mjs'
@@ -15,6 +17,11 @@ await db.exec(`
   alter table public.user_profiles add column if not exists barangay_code text, add column if not exists city_municipality_code text,
     add column if not exists province_code text, add column if not exists region_code text;
   create table if not exists public.ph_locations (code text primary key, name text, location_type text, parent_code text, is_active boolean default true);
+  create table if not exists public.outages (id uuid primary key default gen_random_uuid(), tenant_id uuid, areas text[] not null default '{}',
+    title text, message text, ends_at timestamptz, resolved_at timestamptz, created_at timestamptz default now());
+  create table if not exists public.staff_referral_rewards (id uuid primary key default gen_random_uuid(), tenant_id uuid, staff_user_id uuid, client_id uuid, amount numeric);
+  alter table public.clients add column if not exists referred_by_staff_id uuid, add column if not exists address text;
+  alter table public.payment_submissions add column if not exists collected_by uuid;
   create table if not exists public.role_permissions (tenant_id uuid not null, role text not null, permission text not null, allowed boolean not null, primary key (tenant_id, role, permission));
   create or replace function public.permission_catalog() returns text[] language sql as $f$ select array['clients', 'accounting', 'network'] $f$;
   create or replace function public.user_is_global_admin() returns boolean
@@ -31,9 +38,19 @@ await applyMigrations(db, [
   '20261103160000_referral_both_active.sql',
   '20261105140000_ops_signals_spine.sql',
   '20261128100000_multi_business_referrals.sql',
+  '20261128120000_billing_sms.sql',
   '20261128130000_plan_change_by_approval.sql',
   '20261128140000_plan_change_insert_guard.sql',
+  '20261128170000_sms_alerts.sql',
+  '20261203170000_claim_existing_client.sql',
   '20261204230000_area_only_plans.sql',
+  '20261206120000_admin_manual_referrer.sql',
+  '20261206130000_admin_referrer_no_self.sql',
+  '20261206150000_multi_line_accounts.sql',
+  '20261206151000_multi_line_staff.sql',
+  '20261206170000_multi_line_followups.sql',
+  '20261206210000_billing_event_emails.sql',
+  '20261208120000_billing_notifications_prorating_and_newline.sql',
   '20261209120000_install_before_payment_and_signup_area.sql',
   '20261209130000_installed_unpaid_cannot_be_withdrawn.sql',
   '20261209140000_installed_unpaid_staff_only.sql',
@@ -59,6 +76,7 @@ await applyMigrations(db, [
   '20261222083000_install_plan_handoff.sql',
   '20261224100000_router_profile_by_group.sql',
   '20261224110000_new_customer_application.sql',
+  '20261224120000_add_line_once.sql',
 ])
 await seed(db)
 
@@ -170,6 +188,30 @@ await t('the job is closed: the customer gets the plan they applied for, on the 
   await db.query(`update public.repair_records set technician_user_id = $2, status = 'Completed' where service_request_id = $1`, [request, TECH])
   eq(JSON.stringify(await state(who.client)), JSON.stringify({ customer_plan: 'G1_P1500', line_plan: 'G1_P1500' }), 'plans')
   eq(await commands(who.client), 'create:G2-P1500', 'commands')
+})
+
+section('A line added by staff')
+const addLine = async (plan) => {
+  const { r } = await one(`select public.admin_add_line_as($1, $2, 'Shop', 'Pindasan, Mabini', 'Purok 2', $3, null) r`, [ID.acc, ID.c1, plan])
+  return { user: ID.u1, client: r.id, job: r.job_id }
+}
+await t('is saved once, waiting for installation, on the plan staff picked', async () => {
+  const { client } = await addLine('G1_P1000')
+  const lines = (await db.query(`select status, installation_status from public.client_services where client_id = $1`, [client])).rows
+  eq(JSON.stringify(lines), JSON.stringify([{ status: 'pending', installation_status: 'For installation' }]), 'lines')
+  eq((await state(client)).line_plan, 'G1_P1000', 'line plan')
+})
+await t('finishing its installation sends one command to the router', async () => {
+  const { client, job } = await addLine('G1_P1000')
+  await db.query(`update public.clients set pppoe_name = 'shop_line' where id = $1`, [client])
+  await db.query(`update public.client_services set device_id = $2, group_code = 'G2' where client_id = $1`, [client, ROUTER])
+  await db.query(`update public.repair_records set technician_user_id = $2, status = 'Completed' where id = $1`, [job, TECH])
+  eq(await commands(client), 'create:G2-P1000', 'commands')
+})
+await t('added without a plan: the customer can apply for one in the app', async () => {
+  const line = await addLine(null)
+  await apply(line, 'G1_P1500')
+  eq((await state(line.client)).line_plan, 'G1_P1500', 'line plan')
 })
 
 section('Guards still hold')
