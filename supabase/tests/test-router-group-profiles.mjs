@@ -45,6 +45,7 @@ await applyMigrations(db, [
   '20261219100000_sync_client_service_from_clients.sql',
   '20261222083000_install_plan_handoff.sql',
   '20261224100000_router_profile_by_group.sql',
+  '20261224140000_close_plan_change_flags.sql',
 ])
 await seed(db)
 
@@ -204,6 +205,45 @@ await t('the staff function is refused', async () => {
   await rejects(() => queue(ADMIN, service, 'create'), /no profile for the line's plan on G2/)
 })
 
+section('The plan change flag closes once the router has the new speed')
+const flag = async (service) =>
+  (await one(`select status from public.ops_signals where kind = 'router_profile_missing' and entity_id = $1`, [service]))?.status
+const routerDid = (service, profile) =>
+  db.query(`update public.device_commands set status = 'done', finished_at = now()
+            where client_service_id = $1 and desired_profile = $2`, [service, profile])
+await t('an older command that finishes late leaves it open', async () => {
+  const { client, service } = await addLine('A', 'G2', { installed: true })
+  await changePlan(client, 'G1_P1000')
+  await changePlan(client, 'G1_P2000')
+  eq(await commands(service), 'change_profile:G2-P1000', 'commands')
+  await routerDid(service, 'G2-P1000')
+  eq(await flag(service), 'open', 'flag')
+})
+await t('it closes after the speed is set and Change profile is done, for that line only', async () => {
+  const { client, service } = await addLine('A', 'G2', { installed: true })
+  const other = await addLine('A', 'G2', { installed: true })
+  await changePlan(client, 'G1_P2000')
+  await changePlan(other.client, 'G1_P2000')
+  await db.query(
+    `insert into public.plan_profile_map (device_id, plan_id, group_code, profile_name)
+     select $1, id, 'G2', 'G2-P2000' from public.internet_plans where tenant_id = $2 and plan_name = 'G1_P2000'`, [ROUTERS.A, T])
+  await queue(ADMIN, service, 'change_profile')
+  eq(await flag(service), 'open', 'flag before the router has done it')
+  await routerDid(service, 'G2-P2000')
+  eq([await flag(service), await flag(other.service)].join(','), 'resolved,open', 'this line, the other line')
+})
+await t('it opens again at the next plan change that cannot reach the router', async () => {
+  const { client, service } = await addLine('B', 'G2', { installed: true })
+  await db.query(`delete from public.plan_profile_map m using public.internet_plans p
+                  where p.id = m.plan_id and p.plan_name = 'G1_P1500' and m.device_id = $1 and m.group_code = 'G2'`, [ROUTERS.B])
+  await changePlan(client, 'G1_P1500')
+  await changePlan(client, 'G1_P1000')
+  await routerDid(service, 'G2-P1000')
+  eq(await flag(service), 'resolved', 'back on a plan the router knows')
+  await changePlan(client, 'G1_P1500')
+  eq(await flag(service), 'open', 'flag')
+})
+
 section('Unchanged')
 await t('a business without routers is not affected', async () => {
   const client = (await one(
@@ -218,8 +258,9 @@ await t('signed-in users cannot run the trigger functions, visitors cannot run t
   const p = await one(`select has_function_privilege('authenticated', 'public.router_activation_check()', 'execute') a,
     has_function_privilege('authenticated', 'public.router_queue_from_service()', 'execute') b,
     has_function_privilege('anon', 'public.queue_router_command(uuid, text)', 'execute') c,
-    has_function_privilege('authenticated', 'public.queue_router_command(uuid, text)', 'execute') d`)
-  eq([p.a, p.b, p.c, p.d].join(','), 'false,false,false,true', 'privileges')
+    has_function_privilege('authenticated', 'public.queue_router_command(uuid, text)', 'execute') d,
+    has_function_privilege('authenticated', 'public.resolve_command_signals()', 'execute') e`)
+  eq([p.a, p.b, p.c, p.d, p.e].join(','), 'false,false,false,true,false', 'privileges')
 })
 
 summary()

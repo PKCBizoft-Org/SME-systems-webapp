@@ -7,6 +7,7 @@ import { createClient } from "../../../lib/supabaseClient";
 import { formatDate } from "@/lib/format";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
+import styles from "../reports/reports.module.css";
 
 type Signal = {
   id: string;
@@ -29,7 +30,20 @@ const KIND_LABEL: Record<string, string> = {
   command_needs_review: "Network command needs review",
   command_failed: "Network command failed",
   gateway_quiet: "Gateway stopped responding",
+  router_drift: "Router and customer records don’t match",
+  router_profile_missing: "Plan changed, router speed not updated",
 };
+
+// The router check writes these codes into its message.
+const ROUTER_CODES: Record<string, string> = {
+  profile_mismatch: "wrong speed:",
+  unlinked_secret: "router login with no customer:",
+  missing_secret: "customer missing on the router:",
+  disabled_secret: "login turned off on the router:",
+};
+const readable = (summary: string) => summary.replace(/\b[a-z]+_[a-z]+\b/g, (code) => ROUTER_CODES[code] || code);
+
+const REVIEW_PILL = { borderColor: "rgba(251, 191, 36, 0.5)", background: "rgba(251, 191, 36, 0.12)", color: "#fde68a" };
 
 export default function SignalsPage() {
   const router = useRouter();
@@ -90,68 +104,58 @@ export default function SignalsPage() {
   if (checking) return <PkcLoader />;
 
   return (
-    <div style={{ maxWidth: 760, margin: "0 auto", padding: "0 16px 40px" }}>
+    <main className={styles.page}>
       <StaffHeader current="accounting" roles={staffRoles} />
-      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginTop: 8 }}>
-        <h1 style={{ fontSize: 22, fontWeight: 700 }}>Fraud &amp; ops signals</h1>
-        <Link href="/accounting/verification" style={{ fontSize: 14 }}>
-          Payment verification →
-        </Link>
-      </div>
-      <p style={{ color: "#6b7280", fontSize: 14, margin: "6px 0 16px" }}>
-        Open flags across payments. They clear automatically once the payment is verified or rejected.
-      </p>
 
-      {loading ? (
-        <p style={{ color: "#6b7280" }}>Loading…</p>
-      ) : error ? (
-        <p style={{ color: "#b91c1c" }}>{error}</p>
-      ) : signals.length === 0 ? (
-        <p style={{ color: "#166534", background: "#dcfce7", border: "1px solid #86efac", borderRadius: 10, padding: 14 }}>
-          ✓ Nothing flagged. All clear.
-        </p>
-      ) : (
-        <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 10 }}>
-          {signals.map((s) => {
-            const alert = s.severity === "alert";
-            return (
-              <li
-                key={s.id}
-                style={{
-                  border: `1px solid ${alert ? "#fca5a5" : "#fcd34d"}`,
-                  background: alert ? "#fef2f2" : "#fffbeb",
-                  borderRadius: 10,
-                  padding: "12px 14px",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      textTransform: "uppercase",
-                      color: alert ? "#991b1b" : "#92400e",
-                      background: alert ? "#fecaca" : "#fde68a",
-                      borderRadius: 999,
-                      padding: "2px 8px",
-                    }}
-                  >
-                    {alert ? "Urgent" : "Review"}
-                  </span>
-                  <strong style={{ fontSize: 14 }}>{KIND_LABEL[s.kind] || s.kind}</strong>
-                  <span style={{ marginLeft: "auto", color: "#6b7280", fontSize: 12 }}>{formatDate(s.created_at)}</span>
-                </div>
-                <div style={{ fontSize: 14, color: "#374151" }}>{s.summary}</div>
-                {s.entity_type === "payment_submission" && (
-                  <Link href="/accounting/verification" style={{ fontSize: 13, display: "inline-block", marginTop: 6 }}>
-                    Review this payment →
-                  </Link>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
+      <div className={styles.shell}>
+        <section className={styles.hero}>
+          <div>
+            <Link href="/accounting/verification" className={styles.back}>
+              ← Payment verification
+            </Link>
+            <h1>Fraud &amp; ops signals</h1>
+            <p>
+              Open flags on payments and the network. A payment flag clears once the payment is verified or rejected, a
+              network flag once the problem is gone.
+            </p>
+          </div>
+        </section>
+
+        {error ? (
+          <div className={styles.notice} role="alert">
+            {error}
+          </div>
+        ) : loading || signals.length === 0 ? (
+          <div className={styles.panel}>
+            <div className={styles.empty}>{loading ? "Loading…" : "✓ Nothing flagged. All clear."}</div>
+          </div>
+        ) : (
+          <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 12 }}>
+            {signals.map((s) => {
+              const alert = s.severity === "alert";
+              return (
+                <li key={s.id} className={styles.panel}>
+                  <h2>
+                    {KIND_LABEL[s.kind] || s.kind}{" "}
+                    <span className={styles.flag} style={alert ? undefined : REVIEW_PILL}>
+                      {alert ? "Urgent" : "Review"}
+                    </span>
+                  </h2>
+                  <p style={{ fontSize: 14, lineHeight: 1.5 }}>{readable(s.summary)}</p>
+                  <div className={styles.muted} style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 6 }}>
+                    <span>Since {formatDate(s.created_at)}</span>
+                    {s.entity_type === "payment_submission" && (
+                      <Link href="/accounting/verification" className={styles.link}>
+                        Review this payment →
+                      </Link>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </main>
   );
 }
