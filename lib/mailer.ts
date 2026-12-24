@@ -2,7 +2,13 @@ import { sendMail } from '@/lib/smtp'
 
 export { smtpConfigured } from '@/lib/smtp'
 
-export async function sendCodeEmail(to: string, code: string, purpose: 'login' | 'users' | 'signup' | 'reset') {
+// again: the person already asked for a code that is still valid, so that email did not arrive.
+export async function sendCodeEmail(
+  to: string,
+  code: string,
+  purpose: 'login' | 'users' | 'signup' | 'reset',
+  again = false,
+) {
   const reason =
     purpose === 'reset'
       ? 'reset your PKC NetLink password'
@@ -19,7 +25,7 @@ export async function sendCodeEmail(to: string, code: string, purpose: 'login' |
     subject: `${code} is your PKC NetLink verification code`,
     text: `${code} is your PKC NetLink verification code.\n\nUse it to ${reason}. It expires in 10 minutes. If you did not request this, change your password and tell your administrator.`,
     html: emailHtml(code, reason),
-  })
+  }, { backupFirst: again })
 }
 
 // Table-based layout with inline styles so it renders in Gmail, Outlook and phones.
