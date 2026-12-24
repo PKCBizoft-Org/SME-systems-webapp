@@ -461,9 +461,6 @@ export default function ClientDetailPage() {
       setFieldSaveStatus((current) => ({ ...current, [field]: "saving" }));
 
       const supabase = createClient();
-      const { data: userData } = await supabase.auth.getUser();
-      const actorEmail = userData.user?.email || null;
-      const changedAtStarted = new Date().toISOString();
 
       // Email goes through the server: it is also the customer's app sign-in.
       let saveError: { message: string } | null = null;
@@ -509,30 +506,7 @@ export default function ClientDetailPage() {
         setFieldSaveStatus((current) => ({ ...current, [field]: "idle" }));
       }, 1800);
 
-      // Prefer the database audit trigger. If the project does not have one,
-      // create a client-side fallback record with the currently signed-in email.
-      if (actorEmail) {
-        const { data: recentAudit } = await supabase
-          .from("audit_log")
-          .select("*")
-          .eq("client_id", id)
-          .eq("field_name", String(field))
-          .gte("changed_at", changedAtStarted)
-          .limit(1);
-
-        if (!recentAudit?.length) {
-          await supabase.from("audit_log").insert({
-            client_id: id,
-            changed_by_email: actorEmail,
-            field_name: String(field),
-            old_value:
-              previousValue == null ? null : String(previousValue),
-            new_value: value == null ? null : String(value),
-            changed_at: new Date().toISOString(),
-          });
-        }
-      }
-
+      // The database recorded the change (log_client_changes): show it.
       const { data: freshAudit } = await supabase
         .from("audit_log")
         .select("*")
@@ -635,9 +609,6 @@ export default function ClientDetailPage() {
       }));
 
       const supabase = createClient();
-      const { data: userData } = await supabase.auth.getUser();
-      const actorEmail = userData.user?.email || null;
-      const changedAtStarted = new Date().toISOString();
 
       const { error: saveError } = await supabase
         .from("clients")
@@ -676,26 +647,6 @@ export default function ClientDetailPage() {
           longitude: "idle",
         }));
       }, 1800);
-
-      if (actorEmail) {
-        const { data: recentAudit } = await supabase
-          .from("audit_log")
-          .select("*")
-          .eq("client_id", id)
-          .gte("changed_at", changedAtStarted)
-          .limit(1);
-
-        if (!recentAudit?.length) {
-          await supabase.from("audit_log").insert({
-            client_id: id,
-            changed_by_email: actorEmail,
-            field_name: "latitude / longitude",
-            old_value: `${oldLatitude ?? "—"}, ${oldLongitude ?? "—"}`,
-            new_value: `${latitude}, ${longitude}`,
-            changed_at: new Date().toISOString(),
-          });
-        }
-      }
 
       const { data: freshAudit } = await supabase
         .from("audit_log")

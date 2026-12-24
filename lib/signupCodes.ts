@@ -16,7 +16,8 @@ export async function issueSignupCode(
 ): Promise<IssueResult> {
   const { data: existing } = await admin.from('signup_codes').select('created_at').eq('user_id', userId).maybeSingle()
 
-  if (existing && Date.now() - new Date(existing.created_at).getTime() < RESEND_SECONDS * 1000) {
+  const lastCodeAge = existing ? Date.now() - new Date(existing.created_at).getTime() : Infinity
+  if (lastCodeAge < RESEND_SECONDS * 1000) {
     return { ok: false, status: 429, error: 'Please wait a few seconds before requesting another code.' }
   }
 
@@ -31,7 +32,7 @@ export async function issueSignupCode(
   if (error) return { ok: false, status: 500, error: 'Unable to create a verification code.' }
 
   try {
-    await sendCodeEmail(email, code, purpose)
+    await sendCodeEmail(email, code, purpose, lastCodeAge < CODE_MINUTES * 60_000)
   } catch (err) {
     console.error('Signup code email failed:', err)
     return { ok: false, status: 502, error: 'The verification email could not be sent. Please try again.' }

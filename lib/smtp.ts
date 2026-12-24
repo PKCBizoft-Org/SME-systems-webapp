@@ -60,8 +60,8 @@ function addressRefused(error: unknown) {
   return code === 'EENVELOPE' && (command === 'API' || (command === 'RCPT TO' && Number(responseCode) >= 500))
 }
 
-async function sendThrough(sender: Sender, mail: Mail) {
-  const transporter = nodemailer.createTransport({
+function connect(sender: Sender) {
+  return nodemailer.createTransport({
     host: sender.host,
     port: sender.port,
     secure: sender.port === 465,
@@ -71,13 +71,19 @@ async function sendThrough(sender: Sender, mail: Mail) {
     greetingTimeout: ANSWER_WITHIN_MS,
     socketTimeout: 2 * ANSWER_WITHIN_MS,
   })
+}
+
+async function sendThrough(sender: Sender, mail: Mail) {
+  const transporter = connect(sender)
   await withTransientDnsRetry(() => transporter.sendMail({ from: sender.from, ...mail }))
 }
 
-export async function sendMail(mail: Mail) {
+// backupFirst is for a code someone asks for again: the first email did not arrive, so the new one
+// goes out through the other service.
+export async function sendMail(mail: Mail, { backupFirst = false } = {}) {
   const main = mainSender()
   const backup = backupSender()
-  const order = Date.now() < backupFirstUntil ? [backup, main] : [main, backup]
+  const order = backupFirst || Date.now() < backupFirstUntil ? [backup, main] : [main, backup]
 
   let failure: unknown = new Error('No mail sender is set up.')
   for (const sender of order) {
@@ -93,4 +99,19 @@ export async function sendMail(mail: Mail) {
     }
   }
   throw failure
+}
+
+// For the daily check: signs in to the backup without sending anything, so a missing or expired
+// password is noticed before the day the backup is needed.
+export async function backupProblem(): Promise<string | null> {
+  const backup = backupSender()
+  if (!backup) {
+    return 'There is no backup email sender, so staff cannot sign in while the main one is down. Set SMTP_BACKUP_USER and SMTP_BACKUP_PASS in Vercel, then redeploy.'
+  }
+  try {
+    await connect(backup).verify()
+    return null
+  } catch (error) {
+    return `The backup email sender (${backup.host}) does not work: ${error instanceof Error ? error.message : 'unknown error'}`
+  }
 }

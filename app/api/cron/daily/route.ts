@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { adminClient } from '@/lib/serverSecurity'
 import { smtpConfigured } from '@/lib/mailer'
+import { backupProblem } from '@/lib/smtp'
 import { sendMail, sendReminderEmail } from '@/lib/notifyEmail'
 import { buildMorningEmail, type MorningReport } from '@/lib/morningEmail'
 import { smsConfigured, type BillingSmsKind } from '@/lib/sms'
@@ -178,6 +179,8 @@ export async function GET(request: NextRequest) {
   if (smsFailed > 0) problems.push(`${smsFailed} billing text(s) could not be sent. Check the Semaphore credits and sender name.`)
   if (smsSkippedOverCap > 0) problems.push(`${smsSkippedOverCap} billing text(s) were held back by the daily limit (SMS_MAX_PER_RUN); they go out tomorrow if still relevant.`)
   if (!smtpConfigured()) problems.push('Email (SMTP) is not configured, so customers get no reminders or receipts.')
+  const noBackup = await backupProblem()
+  if (noBackup) problems.push(noBackup)
 
   const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toISOString()
   const { count: stuck } = await admin

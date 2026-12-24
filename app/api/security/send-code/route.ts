@@ -31,7 +31,8 @@ export async function POST(request: NextRequest) {
     .eq('purpose', purpose)
     .maybeSingle()
 
-  if (existing && Date.now() - new Date(existing.created_at).getTime() < RESEND_SECONDS * 1000) {
+  const lastCodeAge = existing ? Date.now() - new Date(existing.created_at).getTime() : Infinity
+  if (lastCodeAge < RESEND_SECONDS * 1000) {
     return NextResponse.json({ error: 'Please wait a few seconds before requesting another code.' }, { status: 429 })
   }
 
@@ -47,7 +48,7 @@ export async function POST(request: NextRequest) {
   if (error) return NextResponse.json({ error: 'Unable to create a code.' }, { status: 500 })
 
   try {
-    await sendCodeEmail(caller.user.email, code, purpose)
+    await sendCodeEmail(caller.user.email, code, purpose, lastCodeAge < CODE_MINUTES * 60_000)
   } catch (err) {
     console.error('Send code email failed:', err)
     return NextResponse.json({ error: 'The code could not be emailed right now. Please try again in a few minutes.' }, { status: 502 })

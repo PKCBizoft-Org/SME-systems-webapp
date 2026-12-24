@@ -34,6 +34,7 @@ const KIND: Record<string, string> = {
   collection_visits: "Collector visit",
   staff_referral_rewards: "Staff referral reward",
   billing: "Bill",
+  client_services: "Service line",
 };
 const REASON = Object.fromEntries(DELETE_REASONS.map((r) => [r.value, r.label.replace(" (write why)", "")]));
 
