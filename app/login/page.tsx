@@ -83,7 +83,7 @@ export default function LoginPage() {
         : wrongPassword
           ? `The email or password is incorrect. Please try again.${attemptsMessage(after?.attemptsLeft ?? 5)}`
           : text.includes("email not confirmed")
-            ? "Please confirm your email address before signing in."
+            ? "Your email is not confirmed yet. Choose “Create a customer account” below and enter the same email and a password. We will send you a new code."
             : "We couldn't sign you in right now. Please check your details and try again.");
     }
 

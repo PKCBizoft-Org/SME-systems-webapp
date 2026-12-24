@@ -37,19 +37,21 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Your password must be at least 8 characters.' }, { status: 400 })
   }
 
+  // First step of the sign-up: only the email and password. Someone who started before but never
+  // entered the code (it came late, or not at all) gets a new one here, not "already registered".
   if (body.email_only === true) {
     const existing = await findUserByEmail(admin, email)
-    if (existing) {
-      return NextResponse.json({ error: 'This email already has an account or a pending registration. Sign in or request a new code.' }, { status: 409 })
+    if (existing?.email_confirmed_at) {
+      return NextResponse.json({ error: 'This email already has an account. Please sign in instead.' }, { status: 409 })
     }
-    const { data, error } = await admin.auth.admin.createUser({
-      email, password, email_confirm: false,
-      user_metadata: {
-        registration_pending: true,
-        ...(typeof body.business === 'string' ? { business: body.business.trim() } : {}),
-        ...(typeof body.referral_code === 'string' ? { referral_code: body.referral_code.trim().toUpperCase() } : {}),
-      },
-    })
+    const user_metadata = {
+      registration_pending: true,
+      ...(typeof body.business === 'string' ? { business: body.business.trim() } : {}),
+      ...(typeof body.referral_code === 'string' ? { referral_code: body.referral_code.trim().toUpperCase() } : {}),
+    }
+    const { data, error } = existing
+      ? await admin.auth.admin.updateUserById(existing.id, { password, user_metadata })
+      : await admin.auth.admin.createUser({ email, password, email_confirm: false, user_metadata })
     if (error || !data.user) return NextResponse.json({ error: error?.message || 'Could not start registration.' }, { status: 400 })
     const issued = await issueSignupCode(admin, data.user.id, email)
     if (!issued.ok) return NextResponse.json({ error: issued.error }, { status: issued.status })

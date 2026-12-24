@@ -19,6 +19,25 @@ type Location = {
 
 type Business = { id: string; name: string; slug: string | null };
 
+const RESEND_SECONDS = 45;
+
+// The site's own sign-up steps, the same ones the app uses. Gives back what went wrong, or "".
+// (Not supabase.auth.signUp: Supabase has no mail server here, so its email never reaches customers.)
+async function callSignup(step: "signup" | "verify-signup" | "resend-signup", body: object): Promise<string> {
+  try {
+    const response = await fetch(`/api/auth/${step}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (response.ok) return "";
+    const result = await response.json().catch(() => ({}));
+    return result.error || "Something went wrong. Please try again.";
+  } catch {
+    return "Connection lost. Please try again.";
+  }
+}
+
 export default function SignupPage() {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -58,8 +77,9 @@ export default function SignupPage() {
   const [submitting, setSubmitting] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState("");
-  const [stage, setStage] = useState<"email" | "confirm" | "details">("email");
-  const [pendingEmail, setPendingEmail] = useState("");
+  const [stage, setStage] = useState<"email" | "code" | "details">("email");
+  const [code, setCode] = useState("");
+  const [wait, setWait] = useState(0);
   const [success, setSuccess] = useState("");
 
   // The dropdowns are backed by the full Philippine geographic hierarchy stored in
@@ -197,6 +217,13 @@ export default function SignupPage() {
     return () => { active = false };
   }, [supabase]);
 
+  // Counts down to when a new code may be asked for.
+  useEffect(() => {
+    if (wait <= 0) return;
+    const timer = window.setTimeout(() => setWait((n) => n - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [wait]);
+
   async function handleEmailSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const mail = email.trim().toLowerCase();
@@ -204,22 +231,41 @@ export default function SignupPage() {
     if (password.length < 8) return setError("Password must be at least 8 characters.");
     if (password !== confirmPassword) return setError("Passwords do not match.");
     setError("");
+    setSuccess("");
     setSubmitting(true);
-    try {
-      const { data, error: signupError } = await supabase.auth.signUp({
-        email: mail, password,
-        options: { emailRedirectTo: window.location.origin + "/login", data: {
-          registration_pending: true,
-          ...(business ? { business } : {}),
-          ...(referralCode.trim() ? { referral_code: referralCode.trim().toUpperCase() } : {})
-        } }
-      });
-      if (signupError) throw signupError;
-      if (data.user?.identities?.length === 0) return setError("This email may already have an account. Sign in or reset your password.");
-      if (data.session) { setStage("details"); return; }
-      setPendingEmail(mail); setStage("confirm");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not send confirmation email."); }
-    finally { setSubmitting(false); }
+    const problem = await callSignup("signup", {
+      email: mail, password, email_only: true,
+      business: business || null, referral_code: referralCode.trim() || null,
+    });
+    setSubmitting(false);
+    if (problem) return setError(problem);
+    setEmail(mail);
+    setCode("");
+    setWait(RESEND_SECONDS);
+    setStage("code");
+  }
+
+  async function handleCodeSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (code.length !== 6) return setError("Enter the 6-digit code from your email.");
+    setError("");
+    setSuccess("");
+    setSubmitting(true);
+    const problem = await callSignup("verify-signup", { email, code });
+    const signIn = problem ? null : await supabase.auth.signInWithPassword({ email, password });
+    setSubmitting(false);
+    if (problem) return setError(problem);
+    if (signIn?.error) return setError("Your email is confirmed. Sign in to finish your details.");
+    setStage("details");
+  }
+
+  async function resendCode() {
+    setError("");
+    setSuccess("");
+    const problem = await callSignup("resend-signup", { email });
+    if (problem) return setError(problem);
+    setWait(RESEND_SECONDS);
+    setSuccess("We sent you a new code. Use the newest one.");
   }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -258,16 +304,10 @@ export default function SignupPage() {
       setSuccess("Registration complete. Continue to the app to select your plan.");
       window.setTimeout(() => router.replace("/welcome"), 1200);
     } catch (err) {
-      const rawMessage =
-        err instanceof Error ? err.message.toLowerCase() : "";
-      const friendlyMessage = rawMessage.includes("already registered")
-        ? "An account with this email already exists. Try signing in instead."
-        : rawMessage.includes("password")
-          ? "Please choose a stronger password and try again."
-          : rawMessage.includes("email")
-            ? "Please enter a valid email address."
-            : "We couldn't create your account right now. Please check your details and try again.";
-      setError(friendlyMessage);
+      const signedOut = err instanceof Error && err.message === "Confirm your email first.";
+      setError(signedOut
+        ? "You are no longer signed in. Sign in again to finish your details."
+        : "We couldn't create your account right now. Please check your details and try again.");
     } finally {
       setSubmitting(false);
     }
@@ -290,7 +330,7 @@ export default function SignupPage() {
       </header>
 
       <main className={`${s.main} ${sx.main}`}>
-        <section className={`${s.card} ${sx.card}`} aria-labelledby="signup-title">
+        <section className={`${s.card} ${stage === "details" ? sx.card : ""}`} aria-labelledby="signup-title">
           <div className={sx.top}>
             <div>
               <p className={s.kicker}>{businessName || "Customer account"}</p>
@@ -299,22 +339,50 @@ export default function SignupPage() {
             <p className={sx.already}>For customers of a business on BIZOFT. Run a business? <a href="/#contact">Talk to us</a>. Already have an account? <a href="/login">Sign in</a></p>
           </div>
 
-          {stage === "email" ? <form className={sx.form} onSubmit={handleEmailSubmit}>
-            <label>Email address<input className={s.input} type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required /></label>
-            <label>Password<input className={s.input} type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} required minLength={8} /></label>
-            <label>Confirm password<input className={s.input} type="password" autoComplete="new-password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} required minLength={8} /></label>
-            <button type="submit" disabled={submitting}>Send verification email</button>
-            {error && <p role="alert">{error}</p>}
-          </form> : stage === "confirm" ? <div role="status">
-            <p>Confirm the email sent to {pendingEmail}, then sign in to continue your details.</p>
-            <button type="button" onClick={async () => {
-              const { error: resendError } = await supabase.auth.resend({ type: "signup", email: pendingEmail });
-              setError(resendError?.message ?? "");
-              if (!resendError) setSuccess("Confirmation email requested.");
-            }}>Resend confirmation</button>
-            <a href="/login">Sign in after confirmation</a>
-            <p>{success || error}</p>
-          </div> : <form className={sx.form} onSubmit={handleSubmit} noValidate>
+          {stage === "email" ? <form key="email" className={sx.form} onSubmit={handleEmailSubmit}>
+            <label className={s.label}>
+              Email address
+              <input className={s.input} type="email" autoComplete="email" placeholder="you@example.com" value={email}
+                onChange={(e) => setEmail(e.target.value)} required />
+            </label>
+            <label className={s.label}>
+              Password
+              <input className={s.input} type="password" autoComplete="new-password" placeholder="At least 8 characters" value={password}
+                onChange={(e) => setPassword(e.target.value)} required minLength={8} />
+            </label>
+            <label className={s.label}>
+              Confirm password
+              <input className={s.input} type="password" autoComplete="new-password" value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)} required minLength={8} />
+            </label>
+            {error && <p className={s.message} role="alert">{error}</p>}
+            <button className={s.btn} type="submit" disabled={submitting} aria-busy={submitting}>
+              {submitting ? "Sending code…" : "Send verification code"}
+            </button>
+            <p className={sx.fine}>We will email you a 6-digit code. After that you add your name and address.</p>
+          </form> : stage === "code" ? <form key="code" className={sx.form} onSubmit={handleCodeSubmit}>
+            <p className={s.note}>
+              We sent a 6-digit code to <b>{email}</b>. It works for 10 minutes. Not there? Check your Spam folder.
+            </p>
+            <label className={s.label}>
+              Verification code
+              <input className={s.input} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" value={code} autoFocus
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} />
+            </label>
+            {error && <p className={s.message} role="alert">{error}</p>}
+            {success && <p className={`${s.message} ${s.ok}`} role="status">{success}</p>}
+            <button className={s.btn} type="submit" disabled={submitting} aria-busy={submitting}>
+              {submitting ? "Checking…" : "Confirm email"}
+            </button>
+            <div className={`${s.row} ${sx.inline}`}>
+              <button className={s.textButton} type="button" onClick={() => { setError(""); setSuccess(""); setStage("email"); }}>
+                Use a different email
+              </button>
+              <button className={s.textButton} type="button" disabled={wait > 0} onClick={resendCode}>
+                {wait > 0 ? `Resend code in ${wait}s` : "Resend code"}
+              </button>
+            </div>
+          </form> : <form key="details" className={sx.form} onSubmit={handleSubmit} noValidate>
            <div className={sx.cols}>
             <div className={sx.section}>
               <h2 className={sx.sectionTitle}>Your details</h2>
