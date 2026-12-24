@@ -1,21 +1,8 @@
-import nodemailer from 'nodemailer'
-import { withTransientDnsRetry } from '@/lib/smtpRetry'
+import { sendMail } from '@/lib/smtp'
 
-// Sends mail through any SMTP account (Gmail app password, Brevo, ...).
-// Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS (and optionally SMTP_FROM).
-export function smtpConfigured() {
-  return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
-}
+export { smtpConfigured } from '@/lib/smtp'
 
 export async function sendCodeEmail(to: string, code: string, purpose: 'login' | 'users' | 'signup' | 'reset') {
-  const port = Number(process.env.SMTP_PORT || 465)
-  const transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port,
-    secure: port === 465,
-    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-  })
-
   const reason =
     purpose === 'reset'
       ? 'reset your PKC NetLink password'
@@ -25,17 +12,14 @@ export async function sendCodeEmail(to: string, code: string, purpose: 'login' |
         ? 'sign in to PKC NetLink'
         : 'open User Management in PKC NetLink'
 
-  await withTransientDnsRetry(() =>
-    transporter.sendMail({
-      from: process.env.SMTP_FROM || `PKC NetLink <${process.env.SMTP_USER}>`,
-      to,
-      // Code first in the subject and the text: the shape Gmail and phones recognise
-      // as a one-time code (and then offer their own "Copy code" button).
-      subject: `${code} is your PKC NetLink verification code`,
-      text: `${code} is your PKC NetLink verification code.\n\nUse it to ${reason}. It expires in 10 minutes. If you did not request this, change your password and tell your administrator.`,
-      html: emailHtml(code, reason),
-    }),
-  )
+  await sendMail({
+    to,
+    // Code first in the subject and the text: the shape Gmail and phones recognise
+    // as a one-time code (and then offer their own "Copy code" button).
+    subject: `${code} is your PKC NetLink verification code`,
+    text: `${code} is your PKC NetLink verification code.\n\nUse it to ${reason}. It expires in 10 minutes. If you did not request this, change your password and tell your administrator.`,
+    html: emailHtml(code, reason),
+  })
 }
 
 // Table-based layout with inline styles so it renders in Gmail, Outlook and phones.
