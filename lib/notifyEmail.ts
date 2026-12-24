@@ -1,24 +1,9 @@
-import nodemailer from 'nodemailer'
+import { sendMail } from '@/lib/smtp'
 
 // Customer-facing emails: payment decisions and bill reminders. Same dark PKC
 // look as the verification codes, and narrow enough for a 360px phone.
 
-function transport() {
-  const port = Number(process.env.SMTP_PORT || 465)
-  return nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port,
-    secure: port === 465,
-    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
-  })
-}
-
-export async function sendMail(opts: { to: string; subject: string; text: string; html: string }) {
-  await transport().sendMail({
-    from: process.env.SMTP_FROM || `PKC NetLink <${process.env.SMTP_USER}>`,
-    ...opts,
-  })
-}
+export { sendMail }
 
 function esc(value: unknown) {
   return String(value ?? '')

@@ -160,9 +160,11 @@ export function StaffVerification({ email, mode, onVerified, onCancel }: Props) 
           <form onSubmit={submitCode}>
             <h2>Enter your email code</h2>
             <p className={styles.lead}>
-              {sending && !sent
-                ? 'Sending a verification code to '
-                : 'We sent a verification code to '}
+              {sent
+                ? 'We sent a verification code to '
+                : error && !sending
+                ? 'We could not send a verification code to '
+                : 'Sending a verification code to '}
               <strong>{email}</strong>.{' '}
               {mode === 'users' ? 'Enter it to open user management.' : 'Enter it to continue signing in.'}
             </p>

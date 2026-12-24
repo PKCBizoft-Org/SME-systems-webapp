@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
     await sendCodeEmail(caller.user.email, code, purpose)
   } catch (err) {
     console.error('Send code email failed:', err)
-    return NextResponse.json({ error: 'The email could not be sent. Check the SMTP settings.' }, { status: 502 })
+    return NextResponse.json({ error: 'The code could not be emailed right now. Please try again in a few minutes.' }, { status: 502 })
   }
 
   return NextResponse.json({ ok: true })
