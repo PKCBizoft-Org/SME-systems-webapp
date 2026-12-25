@@ -7,7 +7,7 @@ import { PhoneDemo } from "./PhoneDemo";
 
 export const metadata: Metadata = {
   title: "Get the app",
-  description: "Download the PKC NetLink Android app, powered by BIZOFT: customers pay bills, follow requests and chat with technicians. Technicians run their jobs in it too.",
+  description: "Get the PKC NetLink app, powered by BIZOFT, for Android or iPhone: customers pay bills, follow requests and chat with technicians. Technicians and collectors run their work in it too.",
 };
 
 const REPO = "pkcbizoft26gh/pkc-bizoft-mobile";
@@ -103,10 +103,10 @@ const STEPS = [
 ];
 
 const FEATURES = [
-  { icon: "₱", title: "Pay your bill", text: "Pay with GCash, bank transfer or cash and upload your receipt for verification." },
+  { icon: "₱", title: "Pay your bill", text: "Pay with GCash, Maya, GoTyme, BPI, bank transfer or cash, upload your receipt, and pay every open bill at once if you like." },
   { icon: "◈", title: "Track requests", text: "Request a plan change or help, and follow its status from start to finish." },
   { icon: "✦", title: "Refer and earn", text: "If your business runs a referral program, share your code and earn when friends become customers." },
-  { icon: "⚙", title: "For technicians too", text: "Technicians get their own dashboard with jobs and customer details." },
+  { icon: "⚙", title: "For staff too", text: "Technicians get their jobs, route and materials; collectors record cash payments, even with no signal." },
 ];
 
 // These are the same rules shown inside the app's Refer & Earn screen.

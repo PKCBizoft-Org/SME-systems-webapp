@@ -23,7 +23,7 @@ const coFounder = {
   role: "Co-founder",
   tag: "Co-founder",
   description:
-    "Co-founder of PKC BIZOFT. Built the company's technology: this website, the customer app for Android, and the staff system behind billing, repairs and inventory.",
+    "Co-founder of PKC BIZOFT. Built the company's technology: this website, the customer app for Android and iPhone, and the staff system behind billing, payments, repairs and inventory.",
   links: [
     { label: "Portfolio", href: "https://prince-aj-cuyos.princeajycuyos28.workers.dev/" },
     { label: "Facebook", href: "https://www.facebook.com/Underrated.Prince.AJ" },
@@ -37,15 +37,15 @@ const pkcFacebook = { label: "PKC on Facebook", href: "https://www.facebook.com/
 const whatWeDo = [
   {
     title: "Business systems",
-    text: "Billing and online payments, accounting with approvals, inventory, field technician jobs and insights, for small and medium businesses.",
+    text: "Billing and payments, accounting with approvals, collectors, inventory, field technician jobs, alerts and insights, for small and medium businesses.",
   },
   {
     title: "One app for customers",
-    text: "Customers apply, pay bills with GCash, bank transfer or cash, report problems and chat with their technician from their phone.",
+    text: "Customers apply, pay bills with GCash, Maya, GoTyme, BPI, bank transfer or cash, report problems and chat with their technician from their phone, on Android or iPhone.",
   },
   {
     title: "Built in-house",
-    text: "We design, build and run the systems ourselves, from the website to the Android app.",
+    text: "We design, build and run the systems ourselves, from the website to the Android and iPhone app.",
   },
 ];
 
