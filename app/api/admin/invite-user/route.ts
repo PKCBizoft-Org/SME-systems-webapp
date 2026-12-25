@@ -1,3 +1,4 @@
+import { listAllAuthUsers } from "@/lib/allAuthUsers";
 import { NextRequest, NextResponse } from "next/server";
 import { smtpConfigured } from "@/lib/mailer";
 import {
@@ -80,12 +81,12 @@ export async function POST(request: NextRequest) {
     }
 
     // ---- existing account / look-alike check -------------------------------
-    const { data: usersPage, error: listError } = await admin.auth.admin.listUsers({ perPage: 200 });
+    const { users: allUsers, error: listError } = await listAllAuthUsers(admin);
     if (listError) return bad("Unable to check for existing accounts.", 502);
 
     const canonical = canonicalEmail(email);
-    const existing = usersPage.users.find((u) => u.email?.toLowerCase() === email);
-    const lookAlike = usersPage.users.find(
+    const existing = allUsers.find((u) => u.email?.toLowerCase() === email);
+    const lookAlike = allUsers.find(
       (u) => u.email && u.email.toLowerCase() !== email && canonicalEmail(u.email) === canonical,
     );
 

@@ -1,3 +1,4 @@
+import { listAllAuthUsers } from '@/lib/allAuthUsers'
 import { NextRequest, NextResponse } from 'next/server'
 import { adminClient } from '@/lib/serverSecurity'
 import { smtpConfigured } from '@/lib/mailer'
@@ -156,8 +157,9 @@ export async function GET(request: NextRequest) {
   // accounts until an admin re-issues a password (that also unblocks them).
   let expiredBlocked = 0
   try {
-    const { data: page } = await admin.auth.admin.listUsers({ perPage: 200 })
-    for (const user of page?.users || []) {
+    const { users: allUsers, error: listError } = await listAllAuthUsers(admin)
+    if (listError) throw listError
+    for (const user of allUsers) {
       const meta = user.app_metadata as { must_change_password?: boolean; temp_expires_at?: string } | undefined
       if (!meta?.must_change_password || !meta.temp_expires_at) continue
       if (new Date(meta.temp_expires_at) >= new Date()) continue
