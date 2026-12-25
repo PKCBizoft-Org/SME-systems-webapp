@@ -23,7 +23,7 @@ export function SiteNav({ current }: { current?: string }) {
   }, [open]);
 
   return (
-    <header className={styles.header}>
+    <header className={styles.header} data-public-page="">
       <nav className={styles.nav} aria-label="Primary navigation">
         <a className={styles.brand} href="/" aria-label="PKC BIZOFT home">
           <img src="/pkc-logo.webp" alt="" width={32} height={32} />

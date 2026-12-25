@@ -144,7 +144,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className={s.page}>
+    <div className={s.page} data-public-page="">
       {verifying ? (
         <StaffVerification
           email={email.trim()}
