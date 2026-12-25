@@ -5,7 +5,9 @@
 
 import { useEffect, useState } from "react";
 import { HomeFaq } from "./HomeExtras";
-import { HOME_TEXT, LANG_KEY, LANGS, type Lang } from "./homeText";
+import { PhoneMock, Showcase, SystemIcon } from "./HomeShowcase";
+import show from "./showcase.module.css";
+import { HOME_TEXT, LANG_KEY, LANGS, fill, type Lang } from "./homeText";
 import styles from "./home.module.css";
 
 const APP_DOWNLOAD_URL = "/download";
@@ -14,6 +16,10 @@ const CONTACT_PHONE_LABEL = "0905 740 4840";
 const FACEBOOK_URL = "https://www.facebook.com/PKCGrpofCmpny";
 const MESSENGER_URL = "https://m.me/PKCGrpofCmpny";
 const CONTACT_EMAIL = "pkc.netlink.biz@gmail.com";
+
+// The lowest plan that has each system, in the order of HOME_TEXT.systems
+// (matches business_plans and lib/features.ts: Starter has the core only).
+const SYSTEM_PLAN: ("" | "Pro" | "Business")[] = ["", "", "Pro", "Pro", "Pro", "", "Business", "Pro", "Pro", "Pro"];
 
 // The FAQ in the format Google and Bing read (always the English answers).
 const FAQ_JSON_LD = {
@@ -86,6 +92,7 @@ export default function HomeView() {
           </a>
           <nav className={styles.links} aria-label="Primary">
             <a href="#systems">{t.navSystems}</a>
+            <a href="#plans">{t.navPlans}</a>
             <a href="/who-we-are">{t.navWho}</a>
             <a href="#contact">{t.navContact}</a>
           </nav>
@@ -117,6 +124,7 @@ export default function HomeView() {
           <div className={styles.menu} id="mobile-menu">
             <div className={styles.wrap}>
               <a href="#systems" onClick={close}>{t.navSystems}</a>
+              <a href="#plans" onClick={close}>{t.navPlans}</a>
               <a href="/who-we-are">{t.navWho}</a>
               <a href="#contact" onClick={close}>{t.navContact}</a>
               <a href={APP_DOWNLOAD_URL}>{t.getApp}</a>
@@ -136,22 +144,33 @@ export default function HomeView() {
       </div>
 
       <section className={styles.hero} id="top">
-        <div className={styles.wrap}>
-          <h1>{t.heroTitle}</h1>
-          <p className={styles.lead}>{t.heroText}</p>
-          <div className={styles.heroActions}>
-            <a className={styles.btn} href="#contact">{t.talk}</a>
-            <a className={styles.link} href="#systems">{t.seeSystems}</a>
+        <div className={`${styles.wrap} ${show.heroGrid}`}>
+          <div>
+            <h1>{t.heroTitle}</h1>
+            <p className={styles.lead}>{t.heroText}</p>
+            <div className={styles.heroActions}>
+              <a className={styles.btn} href="#contact">{t.talk}</a>
+              <a className={styles.link} href="#systems">{t.seeSystems}</a>
+            </div>
           </div>
+          <Showcase t={t} />
         </div>
       </section>
 
       <section className={styles.section} id="systems">
         <div className={styles.wrap}>
           <h2>{t.systemsTitle}</h2>
-          <ul className={styles.ledger}>
-            {t.systems.map(([name, text]) => (
-              <li key={name}>
+          <ul className={show.grid}>
+            {t.systems.map(([name, text], i) => (
+              <li key={name} className={show.card}>
+                <div className={show.cardHead}>
+                  <SystemIcon index={i} />
+                  {SYSTEM_PLAN[i] ? (
+                    <span className={`${show.badge} ${SYSTEM_PLAN[i] === "Business" ? show.badgeBiz : ""}`}>
+                      {fill(t.fromPlan, { plan: SYSTEM_PLAN[i] })}
+                    </span>
+                  ) : null}
+                </div>
                 <h3>{name}</h3>
                 <p>{text}</p>
               </li>
@@ -174,6 +193,67 @@ export default function HomeView() {
                 <p>{text}</p>
               </div>
             ))}
+          </div>
+        </div>
+      </section>
+
+      <section className={styles.section}>
+        <div className={styles.wrap}>
+          <h2>{t.stepsTitle}</h2>
+          <ol className={show.steps}>
+            {t.steps.map(([name, text]) => (
+              <li key={name}>
+                <h3>{name}</h3>
+                <p>{text}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <section className={styles.section} id="plans">
+        <div className={styles.wrap}>
+          <h2>{t.bizPlansTitle}</h2>
+          <p className={show.plansLead}>{t.bizPlansText}</p>
+          <div className={show.planGrid}>
+            {t.bizPlans.map(([name, limit, intro, list], i) => (
+              <div key={name} className={`${show.plan} ${i === 2 ? show.planTop : ""}`}>
+                <h3>{name}</h3>
+                <p className={show.limit}>{limit}</p>
+                {i === 2 ? <span className={show.used}>{t.usedOnBusiness}</span> : null}
+                <p>{intro}</p>
+                <ul>
+                  {list.split("|").map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+                <div className={show.planCta}>
+                  <a className={i === 2 ? styles.btn : styles.link} href="#contact">{t.quote}</a>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className={styles.section} id="app">
+        <div className={styles.wrap}>
+          <h2>{t.appTitle}</h2>
+          <p className={show.plansLead}>{t.appText}</p>
+          <div className={show.appGrid}>
+            <div className={show.appCard}>
+              <h3>{t.appAndroid}</h3>
+              <p>{t.appAndroidText}</p>
+              <a className={`${styles.btn} ${show.appCta}`} href={APP_DOWNLOAD_URL}>{t.appAndroidBtn}</a>
+            </div>
+            <div className={show.appCard}>
+              <h3>{t.appIphone}</h3>
+              <p>{t.appIphoneText}</p>
+              <a className={`${styles.link} ${show.appCta}`} href="/app">{t.appIphoneBtn}</a>
+            </div>
+            <div className={show.appPhone}>
+              <PhoneMock t={t} compact />
+            </div>
           </div>
         </div>
       </section>
