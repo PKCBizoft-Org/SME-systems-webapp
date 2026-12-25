@@ -22,6 +22,20 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        // Security headers on every response. The CSP only limits framing, <base> and plugins, so it
+        // cannot block the site's own scripts, styles, images or Supabase calls.
+        source: "/:path*",
+        headers: [
+          // Other sites cannot show these pages inside a frame (clickjacking). Same-site frames still work.
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
+          // Browsers must trust the declared file type instead of guessing it.
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          // Other sites see only bizoftph.com, never the full address (which can hold tokens).
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        ],
+      },
+      {
         // Files in public/ (logo, photos, videos, icons) keep their names when replaced, so they are not
         // "immutable": browsers and the CDN keep them a day, then quietly refresh in the background for a week.
         // (/_next/ files already get a one-year immutable cache from Next.js; leave those alone.)
