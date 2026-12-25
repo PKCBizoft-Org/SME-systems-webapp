@@ -586,3 +586,22 @@
     transform: none;
   }
 }
+
+/* ---------- real screenshots inside the frames ---------- */
+.shotScreen {
+  padding: 0;
+  gap: 0;
+}
+.shot {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.shotWide {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}

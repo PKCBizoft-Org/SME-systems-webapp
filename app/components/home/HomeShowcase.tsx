@@ -1,70 +1,33 @@
-/* Drawn copies of real Bizoft screens for the public home page: the customer app's
-   Home screen on a phone, and the staff "Payments waiting" list on a laptop. They are
-   made in code (not screenshots) so they stay sharp, follow the page language and never
-   show a real customer. The names below are made up. */
+/* Real Bizoft screens for the public home page: the customer app's Home screen on a
+   phone, and the staff Accounting overview on a laptop. Both were taken from a temporary
+   demo business with made-up customers (deleted after), so no real customer is shown. */
 
+import Image from "next/image";
 import type { HomeText } from "./homeText";
 import s from "./showcase.module.css";
 
 type T = HomeText;
 
-export function PhoneMock({ t, compact = false }: { t: T; compact?: boolean }) {
+export function PhoneMock({ compact = false }: { t?: T; compact?: boolean }) {
   return (
     <div className={`${s.phone} ${compact ? s.phoneCompact : ""}`} aria-hidden="true">
       <div className={s.notch} />
-      <div className={s.screen}>
-        <div className={s.appTop}>
-          <span className={s.appLogo}>N</span>
-          <span>NetLink</span>
-          <span className={s.bell} />
-        </div>
-        <p className={s.appTitle}>{t.mockBills}</p>
-        <div className={s.planCard}>
-          <div>
-            <small className={s.heroLabel}>{t.mockBalance}</small>
-            <strong>₱999.00</strong>
-            <small>{t.mockNext}</small>
-            <small className={s.planName}>{t.mockPlan}</small>
-          </div>
-          <span className={s.pillOk}>{t.mockActive}</span>
-        </div>
-        <div className={s.billRow}>
-          <div>
-            <b>{t.mockBillJan}</b>
-            <small>{t.mockDue}</small>
-          </div>
-          <span className={s.amount}>₱999</span>
-        </div>
-        <span className={s.payBtn}>{t.mockPay}</span>
-        {compact ? null : (
-          <div className={`${s.billRow} ${s.billPaid}`}>
-            <div>
-              <b>{t.mockBillDec}</b>
-              <small>{t.mockPaidOn}</small>
-            </div>
-            <span className={s.pillOk}>{t.mockPaid}</span>
-          </div>
-        )}
-        <div className={s.tabBar}>
-          <i className={s.tabOn} />
-          <i />
-          <i />
-          <i />
-        </div>
+      <div className={`${s.screen} ${s.shotScreen}`}>
+        <Image
+          className={s.shot}
+          src="/home/customer-home.webp"
+          alt=""
+          width={780}
+          height={1688}
+          sizes="(max-width: 680px) 60vw, 260px"
+          priority={!compact}
+        />
       </div>
     </div>
   );
 }
 
-const ROWS: [string, string, string, "verify" | "check" | "done"][] = [
-  ["Maria Santos", "GCash", "₱999.00", "check"],
-  ["Jose Reyes", "Maya", "₱1,499.00", "verify"],
-  ["Ana Cruz", "Cash", "₱999.00", "done"],
-  ["Ramon Dela Paz", "BPI", "₱1,998.00", "verify"],
-];
-
-export function LaptopMock({ t }: { t: T }) {
-  const label = { verify: t.mockVerify, check: t.mockCheck, done: t.mockVerified };
+export function LaptopMock() {
   return (
     <div className={s.laptop} aria-hidden="true">
       <div className={s.lid}>
@@ -74,33 +37,15 @@ export function LaptopMock({ t }: { t: T }) {
           <i />
           <span>bizoftph.com/accounting</span>
         </div>
-        <div className={s.dash}>
-          <div className={s.stats}>
-            <div>
-              <small>{t.mockToday}</small>
-              <strong>₱18,450</strong>
-            </div>
-            <div>
-              <small>{t.mockOpen}</small>
-              <strong>42</strong>
-            </div>
-            <div>
-              <small>{t.mockJobs}</small>
-              <strong>3</strong>
-            </div>
-          </div>
-          <p className={s.dashTitle}>{t.mockAcc}</p>
-          <ul className={s.table}>
-            {ROWS.map(([name, method, amount, state]) => (
-              <li key={name}>
-                <span>{name}</span>
-                <span>{method}</span>
-                <span>{amount}</span>
-                <span className={state === "done" ? s.pillOk : state === "check" ? s.pillWarn : s.pillAct}>{label[state]}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <Image
+          className={s.shotWide}
+          src="/home/staff-overview.webp"
+          alt=""
+          width={1380}
+          height={696}
+          sizes="(max-width: 1000px) 90vw, 560px"
+          priority
+        />
       </div>
       <div className={s.base} />
     </div>
@@ -110,8 +55,8 @@ export function LaptopMock({ t }: { t: T }) {
 export function Showcase({ t }: { t: T }) {
   return (
     <div className={s.showcase} role="img" aria-label={t.showcaseLabel}>
-      <LaptopMock t={t} />
-      <PhoneMock t={t} />
+      <LaptopMock />
+      <PhoneMock />
     </div>
   );
 }
