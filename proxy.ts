@@ -10,7 +10,6 @@ const RULES: { prefix: string; max: number; windowSeconds: number }[] = [
   { prefix: "/api/auth/resend-signup", max: 10, windowSeconds: 600 },
   { prefix: "/api/auth/forgot-password", max: 10, windowSeconds: 600 },
   { prefix: "/api/security/send-code", max: 10, windowSeconds: 600 },
-  { prefix: "/api/sms/send", max: 20, windowSeconds: 600 },
   { prefix: "/api/sms/job-accepted", max: 30, windowSeconds: 600 },
   { prefix: "/api/auth/verify-signup", max: 20, windowSeconds: 600 },
   { prefix: "/api/auth/reset-password", max: 20, windowSeconds: 600 },
