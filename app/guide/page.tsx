@@ -2,6 +2,7 @@
 import type { Metadata } from "next";
 import { LegalLayout } from "../components/LegalLayout";
 import styles from "../components/legal.module.css";
+import g from "./guide.module.css";
 
 export const metadata: Metadata = { title: "How to use PKC BIZOFT" };
 
@@ -48,21 +49,37 @@ const ADMIN: Step[] = [
   ["Insights", "Analytics, tickets, dispatch board, outages, truck stock, errors, audit log and role permissions."],
 ];
 
-function Steps({ title, steps }: { title: string; steps: Step[] }) {
+function Steps({ id, title, where, steps }: { id: string; title: string; where: string; steps: Step[] }) {
   return (
-    <section className={styles.sec}>
-      <h2>{title}</h2>
-      {steps.map(([head, body], i) => (
-        <div className={styles.card} key={head}>
-          <b>
-            {i + 1}. {head}
-          </b>
-          <div style={{ marginTop: 4, color: "rgba(203,230,237,.78)", lineHeight: 1.6, fontSize: 14 }}>{body}</div>
-        </div>
-      ))}
+    <section className={g.role} id={id} aria-labelledby={`${id}-title`}>
+      <div className={g.roleHead}>
+        <h2 id={`${id}-title`}>{title}</h2>
+        <span className={g.where}>{where}</span>
+      </div>
+      <ol className={g.steps}>
+        {steps.map(([head, body], i) => (
+          <li className={g.step} key={head}>
+            <span className={g.num} aria-hidden="true">
+              {i + 1}
+            </span>
+            <div>
+              <b>{head}</b>
+              <p>{body}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }
+
+const ROLES: { id: string; title: string; where: string; steps: Step[] }[] = [
+  { id: "customers", title: "Customers", where: "Mobile app", steps: CUSTOMER },
+  { id: "technicians", title: "Technicians", where: "Mobile app", steps: TECHNICIAN },
+  { id: "collectors", title: "Collectors", where: "Mobile app", steps: COLLECTOR },
+  { id: "accounting", title: "Accounting", where: "Website", steps: ACCOUNTING },
+  { id: "admins", title: "Admins", where: "Website", steps: ADMIN },
+];
 
 export default function GuidePage() {
   return (
@@ -71,12 +88,19 @@ export default function GuidePage() {
         A short walk-through for each kind of user. In the mobile app the same tour opens the first time you sign in, and you can
         open it again from Profile &rarr; App tour.
       </p>
-      <Steps title="Customers (mobile app)" steps={CUSTOMER} />
-      <Steps title="Technicians (mobile app)" steps={TECHNICIAN} />
-      <Steps title="Collectors (mobile app)" steps={COLLECTOR} />
-      <Steps title="Accounting (website)" steps={ACCOUNTING} />
-      <Steps title="Admins (website)" steps={ADMIN} />
-      <div className={styles.box}>
+      <nav aria-label="Jump to a role">
+        <ul className={g.jump}>
+          {ROLES.map((r) => (
+            <li key={r.id}>
+              <a href={`#${r.id}`}>{r.title}</a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      {ROLES.map((r) => (
+        <Steps key={r.id} {...r} />
+      ))}
+      <div className={g.help}>
         Stuck? The Help center in the app has quick fixes (Wi-Fi, slow speed, billing). Still down? Call or text{" "}
         <a href="tel:09057404840">0905 740 4840</a>, or{" "}
         <a href="https://m.me/PKCGrpofCmpny" target="_blank" rel="noopener noreferrer">message us on Messenger</a>.
