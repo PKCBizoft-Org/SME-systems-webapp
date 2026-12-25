@@ -77,7 +77,7 @@ export default function HomeView() {
   );
 
   return (
-    <main className={styles.root}>
+    <main className={styles.root} data-public-page="">
       <header className={styles.header}>
         <div className={`${styles.wrap} ${styles.nav}`}>
           <a className={styles.brand} href="#top" aria-label="PKC BIZOFT">

@@ -315,7 +315,7 @@ export default function SignupPage() {
 
 
   return (
-    <div className={s.page}>
+    <div className={s.page} data-public-page="">
       <header className={s.header}>
         <nav className={s.nav} aria-label="Primary navigation">
           <a className={s.brand} href="/" aria-label="PKC BIZOFT home">

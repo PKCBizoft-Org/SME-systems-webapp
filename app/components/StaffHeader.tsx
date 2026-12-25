@@ -13,6 +13,7 @@ import { BusinessLockGate } from "./BusinessLockGate";
 import { PlanGate, PlanPill } from "./PlanGate";
 import { GlobalSearch } from "./GlobalSearch";
 import { NotificationToggle } from "./NotificationToggle";
+import { ThemeToggle } from "./ThemeToggle";
 import { YesNoDialog } from "./YesNoDialog";
 import { clearBusinessName, useBusinessLogo, useBusinessName } from "./useBusinessName";
 
@@ -342,6 +343,8 @@ export function StaffHeader({ current, roles }: { current: StaffSection; roles: 
       <div className={styles.searchSlot}>
         <GlobalSearch roles={roles} />
       </div>
+
+      <ThemeToggle />
 
       <NotificationToggle />
 
