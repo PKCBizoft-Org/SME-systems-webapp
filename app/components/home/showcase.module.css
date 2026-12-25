@@ -194,6 +194,15 @@
   color: #8195a8;
   font-size: 8.5px;
 }
+.planCard .heroLabel {
+  color: #8fefff;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+}
+.planCard .planName {
+  margin-top: 4px;
+  color: #c9dbe6;
+}
 .planCard strong {
   font-family: var(--font-display), system-ui, sans-serif;
   font-size: 17px;

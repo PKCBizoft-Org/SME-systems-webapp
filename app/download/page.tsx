@@ -173,11 +173,11 @@ export default async function DownloadPage({
         {/* ---------- hero ---------- */}
         <section className={`${styles.section} ${styles.hero}`}>
           <div>
-            <p className={shared.kicker}>Android app</p>
+            <p className={shared.kicker}>Android and iPhone</p>
             <h1 className={shared.title}>The PKC NetLink app.</h1>
             <p className={shared.lead}>
               Customers check their account, pay bills, follow requests and chat with their technician.
-              Technicians run their jobs from it. Powered by BIZOFT.
+              Technicians run their jobs from it, and collectors record cash payments. Powered by BIZOFT.
             </p>
 
             <ul className={styles.facts} aria-label="App details">
@@ -204,14 +204,14 @@ export default async function DownloadPage({
               <a href={APK_URL} download className={shared.primary}>
                 Download APK
               </a>
-              <a href="#businesses" className={shared.secondary}>
-                Businesses on the app
+              <a href="/app" className={shared.secondary}>
+                Open on iPhone
               </a>
             </div>
 
             <p className={styles.note}>
-              This file is for Android phones. On an iPhone, open <a href="/app">bizoftph.com/app</a> in
-              Safari and add it to your Home Screen. The file is hosted on GitHub and is the official PKC
+              The APK is for Android phones. On an iPhone, open <a href="/app">bizoftph.com/app</a> in
+              Safari, tap Share, then Add to Home Screen. See <a href="#businesses">businesses on the app</a>. The file is hosted on GitHub and is the official PKC
               NetLink build.
             </p>
           </div>

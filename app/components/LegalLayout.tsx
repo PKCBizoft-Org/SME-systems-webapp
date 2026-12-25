@@ -17,11 +17,14 @@ export function LegalLayout({
   kicker,
   title,
   current,
+  updated = LEGAL_UPDATED,
   children,
 }: {
   kicker: string;
   title: string;
   current: string;
+  /** The page's own "Last updated" date; the legal pages share LEGAL_UPDATED. */
+  updated?: string;
   children: ReactNode;
 }) {
   return (
@@ -37,7 +40,7 @@ export function LegalLayout({
         </nav>
         <div className={styles.kicker}>{kicker}</div>
         <h1 className={styles.title}>{title}</h1>
-        <div className={styles.updated}>Last updated {LEGAL_UPDATED}</div>
+        <div className={styles.updated}>Last updated {updated}</div>
         {children}
         <div className={styles.foot}>
           Questions? Write to{" "}

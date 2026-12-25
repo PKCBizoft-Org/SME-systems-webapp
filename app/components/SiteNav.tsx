@@ -8,6 +8,7 @@ import styles from "./site-nav.module.css";
 // Plain <a> on purpose, same as the other public pages. Same links, same order as the home page.
 export const NAV_LINKS = [
   { href: "/#systems", label: "Systems" },
+  { href: "/#plans", label: "Plans" },
   { href: "/who-we-are", label: "Who we are" },
   { href: "/#contact", label: "Contact" },
 ];

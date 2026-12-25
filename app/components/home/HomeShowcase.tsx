@@ -1,5 +1,5 @@
 /* Drawn copies of real Bizoft screens for the public home page: the customer app's
-   Plan & Bills on a phone, and the staff "Payments waiting" list on a laptop. They are
+   Home screen on a phone, and the staff "Payments waiting" list on a laptop. They are
    made in code (not screenshots) so they stay sharp, follow the page language and never
    show a real customer. The names below are made up. */
 
@@ -21,9 +21,10 @@ export function PhoneMock({ t, compact = false }: { t: T; compact?: boolean }) {
         <p className={s.appTitle}>{t.mockBills}</p>
         <div className={s.planCard}>
           <div>
-            <small>{t.mockPlan}</small>
+            <small className={s.heroLabel}>{t.mockBalance}</small>
             <strong>₱999.00</strong>
-            <small>{t.mockBalance}</small>
+            <small>{t.mockNext}</small>
+            <small className={s.planName}>{t.mockPlan}</small>
           </div>
           <span className={s.pillOk}>{t.mockActive}</span>
         </div>
