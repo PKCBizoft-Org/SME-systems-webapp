@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabaseClient'
 import { passwordWarning } from '@/lib/passwordStrength'
+import { LEAKED_PASSWORD_MESSAGE, isLeakedPassword } from '@/lib/pwnedPassword'
 import { StaffHeader } from '../components/StaffHeader'
 import { PkcLoader } from '../components/PkcLoader'
 import { StaffReferralBox } from '../components/StaffReferralBox'
@@ -69,6 +70,11 @@ export default function AccountPage() {
     }
 
     setSaving(true)
+    if (await isLeakedPassword(password)) {
+      setSaving(false)
+      setError(LEAKED_PASSWORD_MESSAGE)
+      return
+    }
     const { error: updateError } = await supabase.auth.updateUser({ password })
     setSaving(false)
 

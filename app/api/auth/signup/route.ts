@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { adminClient } from '@/lib/serverSecurity'
 import { smtpConfigured } from '@/lib/mailer'
 import { findUserByEmail, issueSignupCode } from '@/lib/signupCodes'
+import { LEAKED_PASSWORD_MESSAGE, isLeakedPassword } from '@/lib/pwnedPassword'
 
 // Only these profile fields are accepted from the app.
 const META_KEYS = [
@@ -35,6 +36,9 @@ export async function POST(request: NextRequest) {
   }
   if (password.length < 8) {
     return NextResponse.json({ error: 'Your password must be at least 8 characters.' }, { status: 400 })
+  }
+  if (await isLeakedPassword(password)) {
+    return NextResponse.json({ error: LEAKED_PASSWORD_MESSAGE, leaked: true }, { status: 400 })
   }
 
   // First step of the sign-up: only the email and password. Someone who started before but never

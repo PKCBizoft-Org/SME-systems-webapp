@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { LEAKED_PASSWORD_MESSAGE, isLeakedPassword } from '@/lib/pwnedPassword'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabaseClient'
 import { homeForUser } from '@/lib/homeForRole'
@@ -103,6 +104,12 @@ export default function SetPasswordPage() {
     }
 
     setSaving(true)
+
+    if (await isLeakedPassword(password)) {
+      setSaving(false)
+      setError(LEAKED_PASSWORD_MESSAGE)
+      return
+    }
 
     const { error: updateError } = await supabase.auth.updateUser({
       password,
