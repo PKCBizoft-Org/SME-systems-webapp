@@ -1,0 +1,116 @@
+/* Guide page: role shortcuts and numbered step cards, in the home page's card style. */
+.jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 28px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.jump a {
+  display: inline-block;
+  padding: 8px 14px;
+  border: 1px solid rgba(160, 220, 235, 0.22);
+  border-radius: 999px;
+  color: #cfe3ea;
+  font-size: 14px;
+  text-decoration: none;
+  transition: border-color 0.2s, color 0.2s;
+}
+.jump a:hover,
+.jump a:focus-visible {
+  border-color: #4ce8ff;
+  color: #4ce8ff;
+}
+.role {
+  margin-top: 48px;
+  scroll-margin-top: 90px;
+}
+.roleHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(160, 220, 235, 0.16);
+}
+.roleHead h2 {
+  margin: 0;
+  font-family: var(--font-display), system-ui, sans-serif;
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: #e8f1f5;
+}
+.where {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(76, 232, 255, 0.12);
+  border: 1px solid rgba(76, 232, 255, 0.45);
+  color: #67e8f9;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.steps {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.step {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid rgba(160, 220, 235, 0.14);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(76, 232, 255, 0.035), rgba(76, 232, 255, 0));
+}
+.num {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(76, 232, 255, 0.12);
+  color: #4ce8ff;
+  font-weight: 700;
+  font-size: 14px;
+}
+.step b {
+  display: block;
+  color: #e8f1f5;
+  font-weight: 600;
+  font-size: 16px;
+}
+.step p {
+  margin: 4px 0 0;
+  color: #a9bcc6;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.help {
+  margin-top: 48px;
+  padding: 22px 24px;
+  border: 1px solid rgba(76, 232, 255, 0.3);
+  border-radius: 16px;
+  background: radial-gradient(120% 140% at 0% 0%, rgba(76, 232, 255, 0.1), transparent 60%);
+  color: #cfe3ea;
+  line-height: 1.7;
+}
+.help a {
+  color: #4ce8ff;
+}
+@media (max-width: 560px) {
+  .step {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .roleHead {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
