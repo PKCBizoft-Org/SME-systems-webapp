@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated Expo web build of the phone app (bizoftph.com/app); not our source.
+    "public/app/**",
   ]),
 ]);
 

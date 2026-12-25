@@ -1,3 +1,4 @@
+import { listAllAuthUsers } from "@/lib/allAuthUsers";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getCaller, emailVerifiedRecently } from "@/lib/serverSecurity";
@@ -126,13 +127,8 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    /*
-      auth.admin.listUsers() is paginated. 200 per page comfortably
-      covers a small-to-mid tenant; if this ever needs to scale much
-      further, this would need to loop through pages instead.
-    */
-    const { data: authUsersPage, error: authUsersError } =
-      await adminClient.auth.admin.listUsers({ perPage: 200 });
+    // Every page of logins, not just the first.
+    const { users: authUsers, error: authUsersError } = await listAllAuthUsers(adminClient);
 
     if (authUsersError) {
       return NextResponse.json(
@@ -142,7 +138,7 @@ export async function GET(request: NextRequest) {
     }
 
     const authUserMap = new Map(
-      authUsersPage.users.map((u) => [u.id, u]),
+      authUsers.map((u) => [u.id, u]),
     );
     const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
 

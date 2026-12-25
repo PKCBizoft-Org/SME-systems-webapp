@@ -157,6 +157,8 @@ export default function RouterLinePanel({
   }, [clientId, tenantId]);
 
   useEffect(() => {
+    // load() awaits the database before it sets any state, so this cannot cascade.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
   }, [load]);
 

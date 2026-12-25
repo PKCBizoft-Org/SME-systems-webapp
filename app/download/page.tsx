@@ -80,7 +80,8 @@ async function getReleaseInfo(): Promise<ReleaseInfo | null> {
       // Size is optional.
     }
 
-    return { version: tag, size };
+    // Release tags look like "v1.3.7(LIVE)": show them as "v1.3.7 (LIVE)".
+    return { version: tag.replace(/\s*\(([^)]*)\)\s*$/, " ($1)"), size };
   } catch {
     return null;
   }
@@ -209,8 +210,9 @@ export default async function DownloadPage({
             </div>
 
             <p className={styles.note}>
-              Android only for now. An iPhone version isn&apos;t available yet. The file is hosted on
-              GitHub and is the official PKC NetLink build.
+              This file is for Android phones. On an iPhone, open <a href="/app">bizoftph.com/app</a> in
+              Safari and add it to your Home Screen. The file is hosted on GitHub and is the official PKC
+              NetLink build.
             </p>
           </div>
 

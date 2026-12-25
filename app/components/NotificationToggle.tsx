@@ -46,6 +46,8 @@ export function NotificationToggle() {
   }, []);
 
   useEffect(() => {
+    // Reads the browser's push state once on mount; the early returns only set a final label.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
   }, [refresh]);
 
