@@ -160,26 +160,37 @@ export default function HomeView() {
       <section className={styles.section} id="systems">
         <div className={styles.wrap}>
           <h2>{t.systemsTitle}</h2>
-          <ul className={show.grid}>
-            {t.systems.map(([name, text], i) => (
-              <li key={name} className={show.card}>
-                <div className={show.cardHead}>
-                  <SystemIcon index={i} />
-                  {SYSTEM_PLAN[i] ? (
-                    <span className={`${show.badge} ${SYSTEM_PLAN[i] === "Business" ? show.badgeBiz : ""}`}>
-                      {fill(t.fromPlan, { plan: SYSTEM_PLAN[i] })}
-                    </span>
-                  ) : null}
-                </div>
-                <h3>{name}</h3>
-                <p>{text}</p>
-              </li>
-            ))}
-          </ul>
-          <div className={styles.usedBy}>
-            <h3>{t.usedTitle}</h3>
-            <p>{t.usedText}</p>
-          </div>
+          {(
+            [
+              ["", t.groupAll, t.allPlans, show.badgeAll],
+              ["Pro", t.groupPro, fill(t.fromPlan, { plan: "Pro" }), show.badgePro],
+              ["Business", t.groupBiz, t.bizOnly, show.badgeBiz],
+            ] as const
+          ).map(([plan, heading, badge, badgeClass]) => (
+            <div key={heading} className={show.group}>
+              <h3 className={`${show.groupTitle} ${badgeClass}`}>{heading}</h3>
+              <ul className={show.grid}>
+                {t.systems.map(([name, text], i) =>
+                  SYSTEM_PLAN[i] === plan ? (
+                    <li key={name} className={show.card}>
+                      <div className={show.cardHead}>
+                        <SystemIcon index={i} />
+                        <span className={`${show.badge} ${badgeClass}`}>{badge}</span>
+                      </div>
+                      <h3>{name}</h3>
+                      <p>{text}</p>
+                    </li>
+                  ) : null,
+                )}
+                {plan === "Business" ? (
+                  <li className={`${show.card} ${show.usedCard}`}>
+                    <h3>{t.usedTitle}</h3>
+                    <p>{t.usedText}</p>
+                  </li>
+                ) : null}
+              </ul>
+            </div>
+          ))}
         </div>
       </section>
 
