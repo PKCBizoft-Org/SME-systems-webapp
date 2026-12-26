@@ -7,6 +7,7 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import { useInsightsAccess } from "../useInsightsAccess";
 import styles from "../../accounting/reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Month = { month: string; billed: number; collected: number; new_customers: number };
 type Report = {
@@ -40,7 +41,7 @@ export default function AnalyticsPage() {
     setLoading(true);
     setError("");
     const { data, error: rpcError } = await supabase.rpc("revenue_report", { p_months: months });
-    if (rpcError) setError(rpcError.message);
+    if (rpcError) setError(friendlyError(rpcError));
     else setReport(data as Report);
     setLoading(false);
   }, [months]);

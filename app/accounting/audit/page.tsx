@@ -7,6 +7,7 @@ import { createClient } from "../../../lib/supabaseClient";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "../reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type AuditRow = {
   id: number;
@@ -73,7 +74,7 @@ export default function AuditPage() {
         .order("changed_at", { ascending: false })
         .limit(500);
       if (cancelled) return;
-      if (auditError) setError(auditError.message);
+      if (auditError) setError(friendlyError(auditError));
       const list = (data || []) as AuditRow[];
       setRows(list);
 
@@ -114,7 +115,7 @@ export default function AuditPage() {
             <Link href="/accounting" className={styles.back}>
               ← Accounting
             </Link>
-            <h1>Audit log</h1>
+            <h1>Billing audit log</h1>
             <p>Every payment decision, installation and account change, with who did it and when. Entries cannot be edited from the app.</p>
           </div>
         </section>

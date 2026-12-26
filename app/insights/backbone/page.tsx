@@ -5,6 +5,8 @@ import { createClient } from "../../../lib/supabaseClient";
 import { StaffHeader } from "../../components/StaffHeader";
 import { useInsightsAccess } from "../useInsightsAccess";
 import styles from "../../accounting/reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
+import { appConfirm } from "@/app/components/AppDialog";
 
 type Job = {
   id: string;
@@ -58,7 +60,7 @@ export default function BackbonePage() {
       supabase.rpc("truck_overview"),
     ]);
     if (jobsRes.error) {
-      setError(jobsRes.error.message);
+      setError(friendlyError(jobsRes.error));
       return;
     }
     setJobs((jobsRes.data || []) as Job[]);
@@ -99,7 +101,7 @@ export default function BackbonePage() {
       technician_user_id: form.tech || null,
     });
     setBusy(false);
-    if (insertError) return setError(insertError.message);
+    if (insertError) return setError(friendlyError(insertError));
     setForm({ title: "", job_type: "repair", area: "", landmark: "", description: "", tech: "" });
     setNotice(form.tech ? "Job created and the technician was notified." : "Job created. Any technician can take it in the app.");
     void load();
@@ -109,7 +111,7 @@ export default function BackbonePage() {
     setError("");
     setNotice("");
     const { error: updateError } = await supabase.from("backbone_jobs").update(patch).eq("id", job.id);
-    if (updateError) return setError(updateError.message);
+    if (updateError) return setError(friendlyError(updateError));
     setNotice(message);
     void load();
   }
@@ -274,7 +276,7 @@ export default function BackbonePage() {
                           {j.status !== "done" && j.status !== "cancelled" && (
                             <button
                               className={styles.btn}
-                              onClick={() => window.confirm(`Cancel “${j.title}”?`) && void update(j, { status: "cancelled" }, "Job cancelled.")}
+                              onClick={async () => { if (await appConfirm(`“${j.title}” is cancelled and leaves the job list.`, { title: "Cancel this job?", yes: "Cancel job", no: "Keep job", danger: true })) void update(j, { status: "cancelled" }, "Job cancelled."); }}
                             >
                               Cancel
                             </button>

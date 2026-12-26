@@ -13,6 +13,7 @@ import { PkcLoader } from "../../components/PkcLoader";
 import { useBusinessName } from "@/app/components/useBusinessName";
 import { openDoc } from "@/lib/openDoc";
 import { recordDelete } from "@/lib/recordDelete";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Client = {
   id: string;
@@ -342,7 +343,7 @@ export default function AccountingCustomerPage() {
 
         if (billingResult.error) {
           setBilling([]);
-          setBillingError(billingResult.error.message);
+          setBillingError(friendlyError(billingResult.error));
         } else setBilling((billingResult.data || []) as BillingRecord[]);
 
         let paymentsResult = paymentsResultRaw;
@@ -363,7 +364,7 @@ export default function AccountingCustomerPage() {
 
         if (paymentsResult.error) {
           setPayments([]);
-          setPaymentsError(paymentsResult.error.message);
+          setPaymentsError(friendlyError(paymentsResult.error));
         } else setPayments((paymentsResult.data || []) as PaymentRecord[]);
       } catch (error) {
         console.error("Accounting customer load error:", error);
@@ -624,7 +625,7 @@ export default function AccountingCustomerPage() {
       );
       void loadAccount(true);
     } catch (error) {
-      setRecError(error instanceof Error ? error.message : "The payment could not be recorded.");
+      setRecError(error instanceof Error ? friendlyError(error) : "The payment could not be recorded.");
     } finally {
       setRecBusy(false);
     }
@@ -697,7 +698,7 @@ export default function AccountingCustomerPage() {
       );
       void loadAccount(true);
     } catch (error) {
-      setAddError(error instanceof Error ? error.message : "The bill could not be added.");
+      setAddError(error instanceof Error ? friendlyError(error) : "The bill could not be added.");
     } finally {
       setAddBusy(false);
     }
@@ -713,7 +714,7 @@ export default function AccountingCustomerPage() {
       setClient({ ...client, billing_day: day });
       setFlash(`Monthly bills now show on the ${billingDayText(day)}.`);
     } catch (error) {
-      setFlash(error instanceof Error ? error.message : "The billing day could not be changed.");
+      setFlash(error instanceof Error ? friendlyError(error) : "The billing day could not be changed.");
     } finally {
       setDayBusy(false);
     }
@@ -735,7 +736,7 @@ export default function AccountingCustomerPage() {
       setClient({ ...client, billing_schedule: schedule, due_day: nextDueDay });
       setFlash(schedule === "mid_month" ? "Switched to mid-month billing cycle." : "Switched to end-of-month billing cycle.");
     } catch (error) {
-      setFlash(error instanceof Error ? error.message : "The billing schedule could not be changed.");
+      setFlash(error instanceof Error ? friendlyError(error) : "The billing schedule could not be changed.");
     } finally {
       setDayBusy(false);
     }
@@ -747,7 +748,7 @@ export default function AccountingCustomerPage() {
     const { data, error } = await supabase.storage.from("payment-proofs").createSignedUrl(path, 300);
     if (error || !data?.signedUrl) {
       tab?.close();
-      setPaymentsError(error?.message || "Unable to open the payment photo.");
+      setPaymentsError(friendlyError(error, "Unable to open the payment photo."));
       return;
     }
     if (tab) tab.location.href = data.signedUrl;
@@ -768,7 +769,7 @@ export default function AccountingCustomerPage() {
     }
     const { data, error } = await supabase.storage.from("payment-proofs").createSignedUrl(submission.proof_path, 300);
     if (error || !data?.signedUrl) {
-      setProofError(error?.message || "Unable to open the receipt image.");
+      setProofError(friendlyError(error, "Unable to open the receipt image."));
       return;
     }
     setProofUrl(data.signedUrl);
@@ -1543,7 +1544,7 @@ export default function AccountingCustomerPage() {
               <div>
                 <strong>{client.customer_name || "Customer"}</strong>
                 <small>
-                  {client.user_id ? "Gets it as a notification in the PKC BIZOFT app" : "Has not signed in to the app yet"}
+                  {client.user_id ? "Gets it as a notification in the app" : "Has not signed in to the app yet"}
                 </small>
               </div>
             </div>

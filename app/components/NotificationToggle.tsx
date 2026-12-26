@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { createClient } from "../../lib/supabaseClient";
+import { friendlyError } from "@/lib/friendlyError";
 
 const supabase = createClient();
 
@@ -16,7 +17,7 @@ function urlBase64ToUint8Array(base64: string) {
 
 type State = "loading" | "unsupported" | "needs-install" | "off" | "on" | "busy" | "blocked";
 
-export function NotificationToggle() {
+export function NotificationToggle({ variant = "pill" }: { variant?: "pill" | "menu" } = {}) {
   const [state, setState] = useState<State>("loading");
   const [msg, setMsg] = useState<string>("");
 
@@ -97,7 +98,7 @@ export function NotificationToggle() {
       await fetch("/api/push/test", { method: "POST", headers: { Authorization: `Bearer ${token}` } });
       setMsg("Alerts on. You should see a test notification.");
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Could not turn on alerts.");
+      setMsg(e instanceof Error ? friendlyError(e) : "Could not turn on alerts.");
       await refresh();
     }
   }, [refresh]);
@@ -115,7 +116,7 @@ export function NotificationToggle() {
       setState("off");
       setMsg("Alerts turned off on this device.");
     } catch (e) {
-      setMsg(e instanceof Error ? e.message : "Could not turn off alerts.");
+      setMsg(e instanceof Error ? friendlyError(e) : "Could not turn off alerts.");
       await refresh();
     }
   }, [refresh]);
@@ -135,38 +136,85 @@ export function NotificationToggle() {
     cursor: "pointer",
     whiteSpace: "nowrap",
   };
+  // A row in the account menu.
+  const row: CSSProperties = {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    width: "100%",
+    minHeight: 44,
+    padding: "8px 10px",
+    borderRadius: 10,
+    border: 0,
+    background: "transparent",
+    color: "inherit",
+    font: "inherit",
+    fontSize: 14,
+    fontWeight: 600,
+    textAlign: "left",
+    cursor: "pointer",
+  };
 
   let label: string;
   let onClick: (() => void) | undefined;
   let title = "";
   if (state === "needs-install") {
-    label = "🔔 Add to Home Screen for alerts";
+    label = "Add to Home Screen for alerts";
     title = "On iPhone/iPad: Share → Add to Home Screen, open it from there, then turn on alerts.";
     onClick = () => setMsg(title);
   } else if (state === "blocked") {
-    label = "🔕 Alerts blocked";
+    label = "Alerts are blocked";
     title = "Notifications are blocked for this site in your browser settings. Allow them there, then reload.";
     onClick = () => setMsg(title);
   } else if (state === "busy") {
-    label = "… working";
+    label = "Working…";
     onClick = undefined;
   } else if (state === "on") {
-    label = "🔔 Alerts on";
+    label = variant === "menu" ? "Alerts are on (turn off)" : "Alerts on";
     title = "Notifications are on for this device. Click to turn off.";
     onClick = () => void disable();
   } else {
-    label = "🔔 Turn on alerts";
+    label = "Turn on alerts";
     title = "Get notified on this device about payments, withdrawals and other alerts.";
     onClick = () => void enable();
   }
 
   return (
-    <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
-      <button type="button" style={base} title={title} onClick={onClick} disabled={state === "busy"}>
+    <span
+      style={{
+        display: "inline-flex",
+        flexDirection: "column",
+        alignItems: variant === "menu" ? "stretch" : "flex-end",
+        gap: 2,
+        width: variant === "menu" ? "100%" : undefined,
+      }}
+    >
+      <button type="button" style={variant === "menu" ? row : base} title={title} onClick={onClick} disabled={state === "busy"}>
+        <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" style={{ flex: "0 0 auto", opacity: 0.8 }}>
+          <path
+            d="M10 2.5a5 5 0 0 0-5 5v2.8l-1.4 2.8a.8.8 0 0 0 .7 1.2h11.4a.8.8 0 0 0 .7-1.2L15 10.3V7.5a5 5 0 0 0-5-5Zm-2 13.5a2 2 0 0 0 4 0"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+          {state === "blocked" ? <path d="M3 3l14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /> : null}
+        </svg>
         {label}
       </button>
       {msg && (
-        <small style={{ fontSize: 11, opacity: 0.75, maxWidth: 240, textAlign: "right", lineHeight: 1.3 }}>{msg}</small>
+        <small
+          style={{
+            fontSize: 12,
+            opacity: 0.75,
+            maxWidth: variant === "menu" ? undefined : 240,
+            padding: variant === "menu" ? "0 10px 4px 36px" : undefined,
+            textAlign: variant === "menu" ? "left" : "right",
+            lineHeight: 1.35,
+          }}
+        >
+          {msg}
+        </small>
       )}
     </span>
   );

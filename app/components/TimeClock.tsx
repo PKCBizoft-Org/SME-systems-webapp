@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabaseClient'
+import { friendlyError } from '@/lib/friendlyError';
 
 // Time in / time out for office staff (admin, accounting, inventory) on a computer.
 // Works only on the office internet and near the office; shows nothing for others.
@@ -59,7 +60,7 @@ export function TimeClock() {
           setMsg({ text: `Timed ${kind} at ${clock(res.result?.at || new Date().toISOString())}${res.result?.late ? ' (late)' : ''}.` })
           await load()
         } catch (err) {
-          setMsg({ text: err instanceof Error ? err.message : 'Could not save.', bad: true })
+          setMsg({ text: err instanceof Error ? friendlyError(err) : 'Could not save.', bad: true })
         } finally {
           setBusy(false)
         }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabaseClient";
+import { friendlyError } from "@/lib/friendlyError";
 
 // Web staff (admin, accounting, inventory) refer customers with their own code,
 // same as technicians and collectors in the app (my_staff_referral()).
@@ -26,7 +27,7 @@ export function StaffReferralBox() {
     let cancelled = false;
     void supabase.rpc("my_staff_referral").then(({ data: result, error: rpcError }) => {
       if (cancelled) return;
-      if (rpcError) setError(rpcError.message);
+      if (rpcError) setError(friendlyError(rpcError));
       else setData(result as Summary);
     });
     return () => {

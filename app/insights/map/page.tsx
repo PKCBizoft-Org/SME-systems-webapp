@@ -10,6 +10,7 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import { useInsightsAccess } from "../useInsightsAccess";
 import styles from "./map.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Customer = {
   id: string;
@@ -145,7 +146,7 @@ export default function MissionControlPage() {
     ]);
     if (!techResult.error) setTechs((techResult.data || []) as Tech[]);
     if (rpcError) {
-      setError(rpcError.message);
+      setError(friendlyError(rpcError));
       return;
     }
     setError("");

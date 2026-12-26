@@ -5,6 +5,7 @@ import { createClient } from "../../../lib/supabaseClient";
 import { StaffHeader } from "../../components/StaffHeader";
 import { useInsightsAccess } from "../useInsightsAccess";
 import styles from "../../accounting/reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Row = {
   kind: "client" | "backbone" | "truck";
@@ -66,7 +67,7 @@ export default function JobMaterialsPage() {
     setLoading(true);
     const { data, error: rpcError } = await supabase.rpc("job_materials_report", { p_days: days });
     setLoading(false);
-    if (rpcError) return setError(rpcError.message);
+    if (rpcError) return setError(friendlyError(rpcError));
     setError("");
     setRows(
       ((data || []) as Row[]).map((r) => ({

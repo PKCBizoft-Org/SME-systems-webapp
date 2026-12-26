@@ -69,3 +69,47 @@
 .yes:hover {
   background: #3a9cff;
 }
+
+.box {
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+
+.danger {
+  background: #e5484d;
+}
+
+.danger:hover {
+  background: #f0656a;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  color: rgba(234, 247, 255, 0.72);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.field input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid rgba(234, 247, 255, 0.22);
+  border-radius: 12px;
+  background: rgba(2, 10, 20, 0.5);
+  color: #eaf7ff;
+  font: inherit;
+  font-size: 15px;
+}
+
+.field input:focus {
+  outline: 2px solid #4ce8ff;
+  outline-offset: 1px;
+  border-color: transparent;
+}
+
+.box :is(.no, .yes) {
+  min-height: 44px;
+}

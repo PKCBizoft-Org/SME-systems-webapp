@@ -6,6 +6,7 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import { useInsightsAccess } from "../useInsightsAccess";
 import styles from "../../accounting/reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Entry = {
   id: string;
@@ -62,7 +63,7 @@ export default function AuditPage() {
     setError("");
     const since = days > 0 ? new Date(Date.now() - days * 86_400_000).toISOString() : null;
     const { data, error: rpcError } = await supabase.rpc("audit_feed", { p_limit: 1000, p_since: since });
-    if (rpcError) setError(rpcError.message);
+    if (rpcError) setError(friendlyError(rpcError));
     else setEntries((data || []) as Entry[]);
     setLoading(false);
   }, [days]);
@@ -104,7 +105,7 @@ export default function AuditPage() {
       <div className={styles.shell}>
         <section className={styles.hero}>
           <div>
-            <h1>Audit log</h1>
+            <h1>Activity log</h1>
             <p>
               Payment decisions, installations, modem serials, account changes and permission changes, with who did it and when.
               Entries cannot be edited from the app.

@@ -10,6 +10,7 @@ import { YesNoDialog } from "../components/YesNoDialog";
 import { PlansEditor } from "./PlansEditor";
 import { BusinessPlan } from "./BusinessPlan";
 import styles from "../accounting/verification/verification.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 // Bizoft staff only (platform_admins): Bizoft bills each business a flat monthly fee.
 // A bill unpaid past its grace period locks that business's staff out until it is paid.
@@ -70,7 +71,7 @@ export default function PlatformPage() {
 
   const loadList = useCallback(async () => {
     const { data, error } = await supabase.rpc("platform_businesses");
-    if (error) setMessage({ kind: "error", text: error.message });
+    if (error) setMessage({ kind: "error", text: friendlyError(error) });
     else setBusinesses((data || []) as Business[]);
   }, []);
 
@@ -98,7 +99,7 @@ export default function PlatformPage() {
 
   const loadBills = useCallback(async (business: Business) => {
     const { data, error } = await supabase.rpc("platform_business_bills", { p_tenant: business.id });
-    if (error) return setMessage({ kind: "error", text: error.message });
+    if (error) return setMessage({ kind: "error", text: friendlyError(error) });
     const list = (data || []) as Bill[];
     setBills(list);
     const entries = await Promise.all(
@@ -137,7 +138,7 @@ export default function PlatformPage() {
     const { error } = await action();
     setBusy(false);
     if (error) {
-      setMessage({ kind: "error", text: error.message });
+      setMessage({ kind: "error", text: friendlyError(error) });
       return false;
     }
     setMessage({ kind: "ok", text: ok });
@@ -169,7 +170,7 @@ export default function PlatformPage() {
     setBusy(true);
     const { error } = await supabase.storage.from("business-logos").upload(path, file, { contentType: file.type, upsert: true });
     setBusy(false);
-    if (error) return setMessage({ kind: "error", text: error.message });
+    if (error) return setMessage({ kind: "error", text: friendlyError(error) });
     const url = supabase.storage.from("business-logos").getPublicUrl(path).data.publicUrl;
     await saveSettings(business, url);
   }

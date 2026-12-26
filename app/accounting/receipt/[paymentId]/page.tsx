@@ -10,6 +10,7 @@ import { PkcLoader } from "../../../components/PkcLoader";
 import styles from "./receipt.module.css";
 import { useBusinessName } from "@/app/components/useBusinessName";
 import { openDoc } from "@/lib/openDoc";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Receipt = {
   receipt_number: string | null;
@@ -60,7 +61,7 @@ export default function ReceiptPage() {
 
       const { data, error: rpcError } = await supabase.rpc("get_receipt", { p_payment_uuid: params.paymentId });
       if (cancelled) return;
-      if (rpcError) setError(rpcError.message);
+      if (rpcError) setError(friendlyError(rpcError));
       else setReceipt(data as Receipt);
       setLoading(false);
     }
@@ -102,7 +103,7 @@ export default function ReceiptPage() {
             <header className={styles.head}>
               <div>
                 <div className={styles.brand}>
-                  PKC <strong>NETLINK</strong>
+                  <strong>{businessName}</strong>
                 </div>
                 <small>Acknowledgment receipt &middot; not a BIR official receipt or invoice</small>
               </div>

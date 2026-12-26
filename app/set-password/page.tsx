@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabaseClient'
 import { homeForUser } from '@/lib/homeForRole'
 import { PkcLoader } from '../components/PkcLoader'
 import s from '../login/login.module.css'
+import { friendlyError } from '@/lib/friendlyError';
 
 /* eslint-disable @next/next/no-html-link-for-pages */
 /* Same dark, clean card as the login page. Password logic unchanged. */
@@ -118,7 +119,7 @@ export default function SetPasswordPage() {
     setSaving(false)
 
     if (updateError) {
-      setError(updateError.message)
+      setError(friendlyError(updateError))
       return
     }
 

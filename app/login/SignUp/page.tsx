@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabaseClient";
 import s from "../login.module.css";
 import sx from "./signup.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type LocationType = "region" | "province" | "city_municipality" | "barangay";
 type Location = {
@@ -99,7 +100,7 @@ export default function SignupPage() {
 
       if (cancelled) return;
       if (error) {
-        setError(`Unable to load Philippine regions: ${error.message}`);
+        setError(`Unable to load Philippine regions: ${friendlyError(error)}`);
         setRegions([]);
       } else {
         setRegions((data || []) as Location[]);

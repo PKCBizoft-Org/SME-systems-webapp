@@ -336,7 +336,7 @@ export async function GET(
       return NextResponse.json(
         {
           error:
-            `"${query}" is only a purok. Type the barangay and town in Service Area, e.g. "Tagnanan, Mabini", ` +
+            `"${query}" is only a purok. Type the barangay and town in Service area, e.g. "Poblacion, Mabini", ` +
             `and keep the purok in the customer's address.`,
         },
         { status: 400 },
@@ -489,7 +489,7 @@ export async function GET(
         {
           error:
             box
-              ? `"${query}" was not found in your coverage area. Type the barangay and town, e.g. "Tagnanan, Mabini". ` +
+              ? `"${query}" was not found in your coverage area. Type the barangay and town, e.g. "Poblacion, Mabini". ` +
                 `A purok alone is too small for the map; put it in the customer's address instead.`
               : `No matching location was found for "${query}". ` +
                 `Try adding a barangay, municipality, city, or province.`,

@@ -8,6 +8,7 @@ import { formatDate } from "@/lib/format";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "../reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Signal = {
   id: string;
@@ -63,7 +64,7 @@ export default function SignalsPage() {
       .eq("status", "open")
       .order("severity", { ascending: true }) // 'alert' sorts before 'warn'
       .order("created_at", { ascending: false });
-    if (error) setError(error.message);
+    if (error) setError(friendlyError(error));
     else setSignals((data || []) as Signal[]);
     setLoading(false);
   }, []);

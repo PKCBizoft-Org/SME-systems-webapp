@@ -7,6 +7,7 @@ import { signatureImage } from "@/lib/signatureImage";
 import { StaffHeader } from "../../components/StaffHeader";
 import { useInsightsAccess } from "../useInsightsAccess";
 import styles from "../../accounting/reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Job = {
   id: string;
@@ -60,7 +61,7 @@ export default function JobReportsPage() {
         .limit(300);
       if (cancelled) return;
       if (jobError) {
-        setError(jobError.message);
+        setError(friendlyError(jobError));
         setLoading(false);
         return;
       }
@@ -73,23 +74,28 @@ export default function JobReportsPage() {
           : Promise.resolve({ data: [], error: null }),
         clientIds.length ? supabase.from("clients").select("id, customer_name").in("id", clientIds) : Promise.resolve({ data: [], error: null }),
       ]);
-      const rows = (photoRes.data || []) as Photo[];
-      // All links in one request: one request per photo held up every other page for seconds.
-      const { data: links } = rows.length
-        ? await supabase.storage.from(BUCKET).createSignedUrls(rows.map((photo) => photo.storage_path), 60 * 60)
-        : { data: [] };
-      const urlOf = new Map((links || []).map((link) => [link.path, link.signedUrl || undefined]));
-      const signed = await Promise.all(
-        rows.map(async (photo) => {
-          const url = urlOf.get(photo.storage_path);
-          return { ...photo, url: photo.photo_type === "signature" ? await signatureImage(url) : url };
-        }),
-      );
       if (cancelled) return;
+      // Show the jobs right away; the photos and signatures fill in as their links arrive.
       setJobs(list);
-      setPhotos(signed);
       setNames(new Map(((clientRes.data || []) as { id: string; customer_name: string | null }[]).map((c) => [c.id, c.customer_name || "Customer"])));
       setLoading(false);
+      const rows = (photoRes.data || []) as Photo[];
+      try {
+        // All links in one request: one request per photo held up every other page for seconds.
+        const { data: links } = rows.length
+          ? await supabase.storage.from(BUCKET).createSignedUrls(rows.map((photo) => photo.storage_path), 60 * 60)
+          : { data: [] };
+        const urlOf = new Map((links || []).map((link) => [link.path, link.signedUrl || undefined]));
+        const signed = await Promise.all(
+          rows.map(async (photo) => {
+            const url = urlOf.get(photo.storage_path);
+            return { ...photo, url: photo.photo_type === "signature" ? await signatureImage(url).catch(() => url) : url };
+          }),
+        );
+        if (!cancelled) setPhotos(signed);
+      } catch {
+        if (!cancelled) setPhotos(rows);
+      }
     }
     void load();
     return () => {

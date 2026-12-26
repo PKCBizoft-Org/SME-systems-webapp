@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabaseClient'
 import { passwordWarning } from '@/lib/passwordStrength'
 import styles from './staff-verification.module.css'
+import { SUPPORT } from '@/lib/contact'
 
 type Props = {
   email: string
@@ -15,13 +16,6 @@ type Props = {
 
 const RESEND_SECONDS = 45
 
-// Forgotten secondary passwords are reset by the system owner in person.
-const OWNER = {
-  name: 'Prince AJ Y. Cuyos',
-  phoneDisplay: '0905 740 4840',
-  phoneHref: 'tel:+639057404840',
-  facebook: 'https://www.facebook.com/Underrated.Prince.AJ',
-}
 
 export function StaffVerification({ email, mode, onVerified, onCancel }: Props) {
   const supabase = createClient()
@@ -246,14 +240,14 @@ export function StaffVerification({ email, mode, onVerified, onCancel }: Props) 
               <div className={styles.help}>
                 <strong>Contact the system owner to reset it</strong>
                 <p>
-                  A secondary password can only be reset by {OWNER.name}. Call or message
-                  them and confirm who you are.
+                  Only {SUPPORT.name} can reset a secondary password. Call or message us
+                  and we will confirm who you are first.
                 </p>
-                <a className={styles.callButton} href={OWNER.phoneHref}>
-                  Call {OWNER.phoneDisplay}
+                <a className={styles.callButton} href={SUPPORT.phoneHref}>
+                  Call {SUPPORT.phoneDisplay}
                 </a>
-                <a className={styles.helpButton} href={OWNER.facebook} target="_blank" rel="noopener noreferrer">
-                  Message on Facebook
+                <a className={styles.helpButton} href={SUPPORT.messenger} target="_blank" rel="noopener noreferrer">
+                  Message us on Messenger
                 </a>
               </div>
             ) : null}

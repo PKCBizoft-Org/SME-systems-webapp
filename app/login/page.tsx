@@ -30,6 +30,8 @@ export default function LoginPage() {
   const [pendingDestination, setPendingDestination] = useState("/clients");
   const [emailTouched, setEmailTouched] = useState(false);
   const [showForgot, setShowForgot] = useState(false);
+  // Already signed in (and verified, for staff): skip the form and open their page.
+  const [resuming, setResuming] = useState(false);
 
   const emailBad = emailTouched && email.length > 0 && !EMAIL_RE.test(email.trim());
 
@@ -51,6 +53,41 @@ export default function LoginPage() {
       }
     }, 0);
     return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const client = createClient();
+      const { data } = await client.auth.getSession();
+      const session = data.session;
+      if (!session || cancelled) return;
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("idle") || params.get("changed")) return;
+      setResuming(true);
+      const meta = session.user.app_metadata as { must_change_password?: boolean } | undefined;
+      if (meta?.must_change_password) {
+        window.location.replace("/set-password?first=1");
+        return;
+      }
+      const response = await fetch("/api/security/status", {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      }).catch(() => null);
+      const status = response?.ok ? await response.json().catch(() => null) : null;
+      if (cancelled) return;
+      // Staff who have not finished the 2-step check sign in again from the form.
+      if (!status || (status.staff && !status.verified)) {
+        setResuming(false);
+        return;
+      }
+      const destination = session.user.user_metadata?.registration_pending
+        ? "/login/SignUp"
+        : await homeForUser(client, session.user.id);
+      if (!cancelled) window.location.replace(destination);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const fail = (text: string) => {
@@ -91,7 +128,7 @@ export default function LoginPage() {
     // example another device locked it a moment ago), sign out again.
     const afterSuccess = await recordAttempt(email, true);
     if (afterSuccess.locked) {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "local" });
       return fail(lockMessage(afterSuccess.secondsLeft));
     }
 
@@ -102,7 +139,7 @@ export default function LoginPage() {
       | undefined;
     if (tempInfo?.must_change_password) {
       if (tempInfo.temp_expires_at && new Date(tempInfo.temp_expires_at) < new Date()) {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut({ scope: "local" });
         return fail("Your temporary password has expired. Ask your administrator to issue a new one.");
       }
       window.location.assign("/set-password?first=1");
@@ -128,7 +165,7 @@ export default function LoginPage() {
   };
 
   const cancelVerification = async () => {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     setVerifying(false);
     setPassword("");
     setMessageOk(false);
@@ -183,11 +220,16 @@ export default function LoginPage() {
           <p className={s.kicker}>PKC BIZOFT</p>
           <h1 id="login-title" className={s.title}>Sign in</h1>
           <p className={s.lead}>
-            Staff and customers sign in here. Customers, the{" "}
-            <a href="/download" style={{ color: "inherit", textDecoration: "underline" }}>PKC NetLink app</a> is the easiest way to pay bills and ask for repairs.
+            Staff and customers sign in here. Customers: the{" "}
+            <a href="/download" style={{ color: "inherit", textDecoration: "underline" }}>mobile app</a> is the easiest way to pay bills and ask for repairs.
           </p>
 
-          <form className={s.form} onSubmit={handleLogin}>
+          {resuming ? (
+            <p className={s.lead} role="status">
+              You&apos;re already signed in. Opening your page…
+            </p>
+          ) : null}
+          <form className={s.form} onSubmit={handleLogin} hidden={resuming}>
             <label className={s.label}>
               Email
               <input
@@ -254,7 +296,7 @@ export default function LoginPage() {
             </div>
             {showForgot && (
               <p className={s.note}>
-                Customers and technicians: open the PKC BIZOFT app and tap Forgot password on its
+                Customers, technicians and collectors: open the app and tap Forgot password on its
                 sign-in screen to get a reset code by email. Staff: ask your administrator for a new
                 temporary password.
               </p>

@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 
 // The logged-in area is data-heavy, so it only gets the progress bar.
 // No cursor glow, no particles, no reveal animations.
-const CALM_ROUTES = ["/clients", "/accounting", "/users", "/set-password", "/insights", "/inventory", "/ratings", "/reports"];
+const CALM_ROUTES = ["/clients", "/accounting", "/users", "/set-password", "/insights", "/inventory", "/ratings", "/reports", "/account", "/platform"];
 
 // Pages that get scroll-reveal. The home and who-we-are pages already have
 // their own reveal logic, so they are deliberately not listed.
@@ -13,7 +13,7 @@ const REVEAL_SELECTORS: Record<string, string> = {
 };
 
 // Public pages with the minimal look: no cursor glow, no particles, no scroll-reveal.
-const PLAIN_ROUTES = ["/", "/who-we-are", "/download", "/terms", "/privacy", "/cookies", "/guide", "/login", "/login/SignUp"];
+const PLAIN_ROUTES = ["/", "/who-we-are", "/download", "/terms", "/privacy", "/cookies", "/guide", "/login", "/login/SignUp", "/welcome", "/open-app"];
 
 const CYAN = "76, 232, 255";
 

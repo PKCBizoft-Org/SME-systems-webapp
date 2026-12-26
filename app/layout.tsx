@@ -6,6 +6,7 @@ import { CookieNotice } from "./components/CookieNotice";
 import { LagWatch } from "./components/LagWatch";
 import { LiteToggle } from "./components/LiteToggle";
 import { IdleLogout } from "./components/IdleLogout";
+import { AppDialogHost } from "./components/AppDialog";
 import StyledJsxRegistry from "./registry";
 
 const geistSans = Geist({
@@ -109,6 +110,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <LagWatch />
         <LiteToggle />
         <IdleLogout />
+        <AppDialogHost />
       </body>
     </html>
   );
