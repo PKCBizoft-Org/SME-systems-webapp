@@ -7,6 +7,7 @@ import {
   ACTION_LABELS,
   type LineAction,
 } from "@/lib/routerCommands";
+import { friendlyError } from "@/lib/friendlyError";
 
 // Admin / network staff: suspend, reconnect, change plan or disconnect a customer line
 // on its MikroTik. Each button queues a `device_commands` row; the VPS gateway applies it
@@ -189,7 +190,7 @@ export default function RouterLinePanel({
       const { data, error } = await createClient().rpc("network_change_line_plan", { p_service: line.id, p_plan: planId });
       setBusy(null);
       if (error) {
-        setMessage({ ok: false, text: error.message.includes("feature_not_in_plan") ? "Router control isn't included in this business's plan." : error.message });
+        setMessage({ ok: false, text: friendlyError(error).includes("feature_not_in_plan") ? "Router control isn't included in this business's plan." : friendlyError(error) });
         return;
       }
       setMessage({
@@ -239,7 +240,7 @@ export default function RouterLinePanel({
       .eq("id", line.id);
     setBusy(null);
     if (error) {
-      setMessage({ ok: false, text: error.message || "Could not set the router for this line." });
+      setMessage({ ok: false, text: friendlyError(error, "Could not set the router for this line.") });
       return;
     }
     setMessage({
@@ -262,7 +263,7 @@ export default function RouterLinePanel({
       .eq("id", line.id);
     setBusy(null);
     if (error) {
-      setMessage({ ok: false, text: error.message || "Could not change the uplink group." });
+      setMessage({ ok: false, text: friendlyError(error, "Could not change the uplink group.") });
       return;
     }
     setMessage({

@@ -3,11 +3,14 @@ import type { Metadata } from "next";
 import { LegalLayout, CONTACT_EMAIL } from "../components/LegalLayout";
 import styles from "../components/legal.module.css";
 
-export const metadata: Metadata = { title: "Terms and Conditions" };
+export const metadata: Metadata = {
+  title: "Customer Terms and Conditions",
+  description: "The terms for PKC NetLink internet customers: accounts, installation, bills, payments, disconnection and referrals.",
+};
 
 export default function TermsPage() {
   return (
-    <LegalLayout kicker="Legal" title="Terms and Conditions" current="/terms">
+    <LegalLayout kicker="For PKC NetLink customers" title="Terms and Conditions" current="/terms">
       <p className={styles.lead}>
         These terms are the agreement between you and PKC NetLink (&ldquo;PKC&rdquo;, &ldquo;we&rdquo;), the provider of your home
         internet service, for that service and for the PKC NetLink app and customer website we provide it through. The app and

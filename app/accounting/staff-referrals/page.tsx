@@ -10,6 +10,7 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import { CameraCapture } from "../../components/CameraCapture";
 import styles from "../verification/verification.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Reward = {
   id: string;
@@ -69,7 +70,7 @@ export default function StaffReferralsPage() {
       const body = await api();
       setRows(body.rewards || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load.");
+      setError(err instanceof Error ? friendlyError(err) : "Could not load.");
     } finally {
       setLoading(false);
     }
@@ -146,7 +147,7 @@ export default function StaffReferralsPage() {
       setNotice(`Paid ${formatPeso(r.amount)} to ${r.staff}. They get a notification.`);
       await load();
     } catch (err) {
-      setDialogError(err instanceof Error ? err.message : "The request failed.");
+      setDialogError(err instanceof Error ? friendlyError(err) : "The request failed.");
     } finally {
       setBusyId(null);
     }

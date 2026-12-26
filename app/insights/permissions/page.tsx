@@ -6,6 +6,7 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import { useInsightsAccess } from "../useInsightsAccess";
 import styles from "../../accounting/reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Matrix = Record<string, Record<string, boolean>>;
 
@@ -47,7 +48,7 @@ export default function PermissionsPage() {
 
   const load = useCallback(async () => {
     const { data, error: rpcError } = await supabase.rpc("list_role_permissions");
-    if (rpcError) setError(rpcError.message);
+    if (rpcError) setError(friendlyError(rpcError));
     else setMatrix(data as Matrix);
   }, []);
 
@@ -65,7 +66,7 @@ export default function PermissionsPage() {
     const { error: rpcError } = await supabase.rpc("set_role_permission", { p_role: role, p_permission: permission, p_allowed: allowed });
     setBusy(null);
     if (rpcError) {
-      setError(rpcError.message);
+      setError(friendlyError(rpcError));
       return;
     }
     setSaved(`${ROLES.find((r) => r.key === role)?.label}: ${FEATURES.find((f) => f.key === permission)?.label} turned ${allowed ? "on" : "off"}.`);

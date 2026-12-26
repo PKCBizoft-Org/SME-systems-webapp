@@ -15,6 +15,8 @@ const KEY = "pkc.businessName";
 const LOGO_KEY = "pkc.businessLogo";
 // Its Bizoft plan: name, enabled features, and (staff only) customers used / limit. JSON.
 const PLAN_KEY = "pkc.businessPlan";
+// Its referral rules (reward per referral, transfer fee taken from payouts). JSON.
+const REFERRAL_KEY = "pkc.businessReferral";
 const supabase = createClient();
 let current: string | null = null;
 let logo: string | null = null;
@@ -23,6 +25,9 @@ export type { BusinessPlan };
 const NO_PLAN: BusinessPlan = { planName: null, features: null, limit: null, count: null };
 let plan: BusinessPlan | null = null;
 let planRaw: string | null = null;
+export type BusinessReferral = { enabled: boolean; reward: number; fee: number };
+let referral: BusinessReferral | null = null;
+let referralRaw: string | null = null;
 let loading = false;
 let lastFetch = 0;
 const REFRESH_MS = 60_000;
@@ -50,6 +55,18 @@ function readPlan(): BusinessPlan {
   return plan ?? NO_PLAN;
 }
 
+function readReferral(): BusinessReferral | null {
+  if (referral === null && typeof window !== "undefined") {
+    referralRaw = window.sessionStorage.getItem(REFERRAL_KEY);
+    try {
+      referral = referralRaw ? (JSON.parse(referralRaw) as BusinessReferral) : null;
+    } catch {
+      referral = null;
+    }
+  }
+  return referral;
+}
+
 function load() {
   if (loading) return;
   const cached = Boolean(read() && readLogo() !== null && readPlan() !== NO_PLAN);
@@ -65,7 +82,17 @@ function load() {
         const nextLogo = String(row?.logo_url || "").trim();
         const nextPlan = planFromRow(row);
         const nextRaw = JSON.stringify(nextPlan);
-        const changed = name !== current || nextLogo !== logo || nextRaw !== planRaw;
+        const nextReferral: BusinessReferral = {
+          enabled: row?.referral_enabled !== false,
+          reward: Number(row?.referral_reward ?? 0) || 0,
+          fee: Number(row?.referral_fee ?? 0) || 0,
+        };
+        const nextReferralRaw = JSON.stringify(nextReferral);
+        const changed =
+          name !== current || nextLogo !== logo || nextRaw !== planRaw || nextReferralRaw !== referralRaw;
+        referral = nextReferral;
+        referralRaw = nextReferralRaw;
+        window.sessionStorage.setItem(REFERRAL_KEY, referralRaw);
         logo = nextLogo;
         plan = nextPlan;
         planRaw = nextRaw;
@@ -126,6 +153,11 @@ export function useBusinessLogo(): string | null {
   return value ? value : null;
 }
 
+/** The business's referral rules, or null until loaded. */
+export function useBusinessReferral(): BusinessReferral | null {
+  return useSyncExternalStore(subscribe, readReferral, () => null);
+}
+
 /** The business's Bizoft plan (features null until loaded). */
 export function useBusinessPlan(): BusinessPlan {
   return useSyncExternalStore(subscribe, readPlan, () => NO_PLAN);
@@ -137,10 +169,13 @@ export function clearBusinessName() {
   logo = null;
   plan = null;
   planRaw = null;
+  referral = null;
+  referralRaw = null;
   lastFetch = 0;
   if (typeof window !== "undefined") {
     window.sessionStorage.removeItem(KEY);
     window.sessionStorage.removeItem(LOGO_KEY);
     window.sessionStorage.removeItem(PLAN_KEY);
+    window.sessionStorage.removeItem(REFERRAL_KEY);
   }
 }

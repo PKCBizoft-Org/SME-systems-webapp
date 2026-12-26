@@ -9,6 +9,8 @@ import { planLabel, usePlanCatalog } from "@/lib/plans";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "../verification/verification.module.css";
+import { friendlyError } from "@/lib/friendlyError";
+import { appConfirm } from "@/app/components/AppDialog";
 
 type Plan = { id: string; plan_name: string; price: number; speed: string | null; active: boolean; customers: number };
 
@@ -116,7 +118,7 @@ export default function PlansPage() {
       setFeeEditing(false);
       await load();
     } catch (error) {
-      setMessage({ kind: "error", text: error instanceof Error ? error.message : "Could not save the installation fee." });
+      setMessage({ kind: "error", text: error instanceof Error ? friendlyError(error) : "Could not save the installation fee." });
     } finally {
       setBusy(false);
     }
@@ -127,14 +129,16 @@ export default function PlansPage() {
     const amount = Number(price);
     if (!Number.isFinite(amount) || amount <= 0) return setMessage({ kind: "error", text: "Enter a price above zero." });
     if (editing !== "new" && !active && editing.active && editing.customers > 0) {
-      const ok = window.confirm(
-        `${editing.customers} customer(s) are on ${planLabel(editing.plan_name)}. Turning it off only stops new customers from choosing it; the ${editing.customers} customer(s) on it keep their plan and keep being billed. Continue?`,
+      const ok = await appConfirm(
+        `${editing.customers} customer(s) are on ${planLabel(editing.plan_name)}. Turning it off only stops new customers from choosing it; the ${editing.customers} customer(s) on it keep their plan and keep being billed.`,
+        { title: "Turn this plan off?", yes: "Turn off" },
       );
       if (!ok) return;
     }
     if (editing !== "new" && amount !== editing.price && editing.customers > 0) {
-      const ok = window.confirm(
-        `${planLabel(editing.plan_name)} costs ${formatPeso(editing.price)} today. The new price ${formatPeso(amount)} applies to NEW bills and new applications for its ${editing.customers} customer(s); bills already issued do not change. Continue?`,
+      const ok = await appConfirm(
+        `${planLabel(editing.plan_name)} costs ${formatPeso(editing.price)} today. The new price ${formatPeso(amount)} applies to new bills and new applications for its ${editing.customers} customer(s); bills already issued do not change.`,
+        { title: "Change the price?", yes: "Change price" },
       );
       if (!ok) return;
     }
@@ -154,7 +158,7 @@ export default function PlansPage() {
       setEditing(null);
       await load();
     } catch (error) {
-      setMessage({ kind: "error", text: error instanceof Error ? error.message : "Could not save the plan." });
+      setMessage({ kind: "error", text: error instanceof Error ? friendlyError(error) : "Could not save the plan." });
     } finally {
       setBusy(false);
     }
@@ -204,7 +208,7 @@ export default function PlansPage() {
               </div>
               {installFeeRegular != null && installFeeRegular > installFee && (
                 <div>
-                  <dt>Promo, regular price</dt>
+                  <dt>Regular price (before the promo)</dt>
                   <dd>{formatPeso(installFeeRegular)}</dd>
                 </div>
               )}
@@ -257,20 +261,26 @@ export default function PlansPage() {
         <div className={styles.modalBackdrop} role="presentation" onClick={() => !busy && setFeeEditing(false)}>
           <div className={styles.modal} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <h2>Edit installation fee</h2>
-            <input
-              className={styles.noteBox}
-              placeholder="Installation fee in pesos"
-              value={feeInput}
-              inputMode="decimal"
-              onChange={(e) => setFeeInput(e.target.value)}
-            />
-            <input
-              className={styles.noteBox}
-              placeholder="Regular price if this is a promo (leave empty if not)"
-              value={regularInput}
-              inputMode="decimal"
-              onChange={(e) => setRegularInput(e.target.value)}
-            />
+            <label style={{ display: "grid", gap: 6, fontSize: 13, fontWeight: 600, color: "#9fb6c4" }}>
+              Installation fee (₱)
+              <input
+                className={styles.noteBox}
+                placeholder="e.g. 1500"
+                value={feeInput}
+                inputMode="decimal"
+                onChange={(e) => setFeeInput(e.target.value)}
+              />
+            </label>
+            <label style={{ display: "grid", gap: 6, fontSize: 13, fontWeight: 600, color: "#9fb6c4" }}>
+              Regular price before the promo (₱, optional)
+              <input
+                className={styles.noteBox}
+                placeholder="Leave empty when there is no promo"
+                value={regularInput}
+                inputMode="decimal"
+                onChange={(e) => setRegularInput(e.target.value)}
+              />
+            </label>
             {message?.kind === "error" && <div className={styles.modalError}>{message.text}</div>}
             <div className={styles.modalActions}>
               <button className={styles.ghost} disabled={busy} onClick={() => setFeeEditing(false)}>

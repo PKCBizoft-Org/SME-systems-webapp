@@ -9,7 +9,11 @@ import styles from '@/app/components/docs/doc.module.css'
 // A customer's payment receipt, opened from the link in the approval SMS, Messenger
 // or email. No sign-in: the signed link is the key.
 export const dynamic = 'force-dynamic'
-export const metadata: Metadata = { title: 'Payment receipt', robots: { index: false, follow: false } }
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const { token } = await params
+  const title = readDocToken('r', token) ? 'Payment receipt' : 'Receipt link not valid'
+  return { title, robots: { index: false, follow: false } }
+}
 
 export default async function ReceiptLinkPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params

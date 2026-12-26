@@ -9,6 +9,7 @@ import { StaffHeader } from '../components/StaffHeader'
 import { PkcLoader } from '../components/PkcLoader'
 import { StaffReferralBox } from '../components/StaffReferralBox'
 import { useBusinessName } from "@/app/components/useBusinessName";
+import { friendlyError } from "@/lib/friendlyError";
 
 // Staff account page: change the password to one that is more comfortable, or
 // simply keep the current one. (Customers and technicians do the same in the app.)
@@ -79,7 +80,7 @@ export default function AccountPage() {
     setSaving(false)
 
     if (updateError) {
-      setError(updateError.message)
+      setError(friendlyError(updateError))
       return
     }
     setPassword('')

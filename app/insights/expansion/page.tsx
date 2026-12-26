@@ -9,6 +9,7 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import { useInsightsAccess } from "../useInsightsAccess";
 import styles from "../map/map.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Area = {
   area: string;
@@ -51,7 +52,7 @@ export default function ExpansionPlannerPage() {
     let cancelled = false;
     void supabase.rpc("expansion_planner").then(({ data: result, error: rpcError }) => {
       if (cancelled) return;
-      if (rpcError) setError(rpcError.message);
+      if (rpcError) setError(friendlyError(rpcError));
       else setData(result as Planner);
     });
     return () => {
@@ -132,7 +133,7 @@ export default function ExpansionPlannerPage() {
         </header>
 
         <p style={{ color: "#8fa8b8", fontSize: 14, lineHeight: 1.6, maxWidth: 820, margin: "0 0 14px" }}>
-          Where people are asking for PKC but are not installed yet. Each household counts once (same app account or the same spot on
+          Where people are asking for your service but are not installed yet. Each household counts once (same app account or the same spot on
           the map). Score per household: 1, plus 1 for a verified email, plus 2 if they paid the installation fee, times 1.5 if an
           existing customer referred them, and lower when their last request is old. Green dots paid, yellow verified, grey unverified.
         </p>

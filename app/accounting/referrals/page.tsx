@@ -8,9 +8,11 @@ import { formatDate, formatPeso } from "@/lib/format";
 import { StaffHeader } from "../../components/StaffHeader";
 import { notifyBadgesChanged } from "../../components/LiveBadge";
 import { PkcLoader } from "../../components/PkcLoader";
+import { useBusinessReferral } from "../../components/useBusinessName";
 import { CameraCapture } from "../../components/CameraCapture";
 // Same look as Payment verification, so the two accounting queues feel alike.
 import styles from "../verification/verification.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Withdrawal = {
   id: string;
@@ -56,6 +58,7 @@ type Dialog = { kind: "paid" | "reject"; withdrawal: Withdrawal } | null;
 
 export default function ReferralPayoutsPage() {
   const router = useRouter();
+  const referral = useBusinessReferral();
 
   const [checkingAccess, setCheckingAccess] = useState(true);
   const [authorized, setAuthorized] = useState(false);
@@ -104,7 +107,7 @@ export default function ReferralPayoutsPage() {
         setClients(new Map());
       }
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "Unable to load referral withdrawals.");
+      setLoadError(error instanceof Error ? friendlyError(error) : "Unable to load referral withdrawals.");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -197,7 +200,7 @@ export default function ReferralPayoutsPage() {
           .from("expense-proofs")
           .upload(path, proofBlob, { upsert: false, contentType: "image/jpeg" });
         if (up.error) {
-          setDialogError(`Could not upload the proof photo: ${up.error.message}`);
+          setDialogError(`Could not upload the proof photo: ${friendlyError(up.error)}`);
           setBusyId(null);
           return;
         }
@@ -287,9 +290,12 @@ export default function ReferralPayoutsPage() {
             </Link>
             <h1>Referral payouts</h1>
             <p>
-              Customers earn ₱250 for every friend they bring in. When they withdraw, send the money to the account
-              shown (GCash, Maya or bank), then mark it paid with your transfer reference. A ₱5 transfer fee is
-              already taken out of the amount to send.
+              Customers earn {referral ? formatPeso(referral.reward) : "a reward"} for every friend they bring in. When
+              they withdraw, send the money to the account shown (GCash, Maya or bank), then mark it paid with your
+              transfer reference.
+              {referral && referral.fee > 0
+                ? ` A ${formatPeso(referral.fee)} transfer fee is already taken out of the amount to send.`
+                : " The amount shown is the full amount to send."}
             </p>
           </div>
           <button className={styles.refresh} onClick={() => void load(true)} disabled={refreshing}>
@@ -360,10 +366,12 @@ export default function ReferralPayoutsPage() {
                       <dt>Send to customer</dt>
                       <dd>
                         <strong>{formatPeso(w.net_amount)}</strong>
-                        <em>
-                          {" "}
-                          ({formatPeso(w.gross_amount)} minus {formatPeso(w.transfer_fee)} fee)
-                        </em>
+                        {Number(w.transfer_fee) > 0 ? (
+                          <em>
+                            {" "}
+                            ({formatPeso(w.gross_amount)} minus {formatPeso(w.transfer_fee)} fee)
+                          </em>
+                        ) : null}
                       </dd>
                     </div>
                     <div>

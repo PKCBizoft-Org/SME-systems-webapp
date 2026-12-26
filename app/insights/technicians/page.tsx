@@ -5,6 +5,7 @@ import { createClient } from "../../../lib/supabaseClient";
 import { StaffHeader } from "../../components/StaffHeader";
 import { useInsightsAccess } from "../useInsightsAccess";
 import styles from "../../accounting/reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Tech = {
   user_id: string;
@@ -45,7 +46,7 @@ export default function TechniciansPage() {
     async function load() {
       const { data, error: e } = await supabase.rpc("technician_performance", { p_days: days });
       if (cancelled) return;
-      if (e) setError(e.message);
+      if (e) setError(friendlyError(e));
       else {
         setError("");
         setRows((data || []) as Tech[]);

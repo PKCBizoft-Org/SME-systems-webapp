@@ -9,6 +9,7 @@ import { DELETE_REASONS, recordRestore } from "@/lib/recordDelete";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "../verification/verification.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 // Deleted items (PKC 2026-12-11): everything deleted with who, when and why.
 // Admins and accounting can see it; only an admin can restore.
@@ -59,7 +60,7 @@ export default function DeletedItemsPage() {
       .select("id, table_name, label, reason, note, deleted_by_email, deleted_by_role, deleted_at, restored_at, restored_by_email")
       .order("deleted_at", { ascending: false })
       .limit(500);
-    if (loadError) setError(loadError.message);
+    if (loadError) setError(friendlyError(loadError));
     setRows((data as Deleted[]) || []);
     setLoading(false);
   }, []);

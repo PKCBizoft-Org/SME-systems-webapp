@@ -9,6 +9,7 @@ import { recordDelete } from "@/lib/recordDelete";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "../verification/verification.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 // A single collector-cash payment (per bill). "Received" means the payment was
 // verified in Payment verification — that is what marks the cash as in.
@@ -104,7 +105,7 @@ export default function RemittancesPage() {
       setEntries(body.entries || []);
       setBatches(body.legacyBatches || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load.");
+      setError(err instanceof Error ? friendlyError(err) : "Could not load.");
     } finally {
       setLoading(false);
     }

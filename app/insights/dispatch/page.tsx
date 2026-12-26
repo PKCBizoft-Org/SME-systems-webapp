@@ -6,6 +6,7 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import { useInsightsAccess } from "../useInsightsAccess";
 import styles from "../../accounting/reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Job = {
   id: string;
@@ -71,7 +72,7 @@ export default function DispatchPage() {
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
     const { data, error: rpcError } = await supabase.rpc("dispatch_board");
-    if (rpcError) setError(rpcError.message);
+    if (rpcError) setError(friendlyError(rpcError));
     else {
       setError("");
       const board = data as { jobs: Job[]; technicians: Tech[] };
@@ -101,7 +102,7 @@ export default function DispatchPage() {
     });
     setBusyId(null);
     if (rpcError) {
-      setError(rpcError.message);
+      setError(friendlyError(rpcError));
       return;
     }
     const name = techs.find((t) => t.user_id === technicianId)?.name;

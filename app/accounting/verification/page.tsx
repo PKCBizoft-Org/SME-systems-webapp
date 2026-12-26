@@ -11,6 +11,7 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { notifyBadgesChanged } from "../../components/LiveBadge";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "./verification.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Submission = {
   id: string;
@@ -252,7 +253,7 @@ export default function PaymentVerificationPage() {
       setRequests(new Map(((requestResult.data || []) as RequestInfo[]).map((r) => [r.id, r])));
       setBills(new Map(((billResult.data || []) as BillInfo[]).map((b) => [b.id, b])));
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "Unable to load payment submissions.");
+      setLoadError(error instanceof Error ? friendlyError(error) : "Unable to load payment submissions.");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -465,7 +466,7 @@ export default function PaymentVerificationPage() {
       .from("payment-proofs")
       .createSignedUrl(submission.proof_path, 300);
     if (error || !data?.signedUrl) {
-      setProofError(error?.message || "Unable to open the receipt image.");
+      setProofError(friendlyError(error, "Unable to open the receipt image."));
       return;
     }
     setProofUrl(data.signedUrl);
@@ -531,7 +532,7 @@ export default function PaymentVerificationPage() {
           : "Approved. Verify it after the collector remits the cash (Remit in the app). The bill is not paid yet.",
       });
     } catch (error) {
-      setMessage({ kind: "error", text: error instanceof Error ? error.message : "Approval failed." });
+      setMessage({ kind: "error", text: error instanceof Error ? friendlyError(error) : "Approval failed." });
     } finally {
       setBusyId(null);
       void load(true);
@@ -560,10 +561,10 @@ export default function PaymentVerificationPage() {
       if (!response.ok) throw new Error(result?.error || "Could not send to the admin.");
       setMessage({
         kind: "ok",
-        text: `Sent to the admin on Telegram (code ${result.code}). They reply “Received” or “Not found”, then you can verify.`,
+        text: `Sent to the admin (code ${result.code}). Once they reply “Received” or “Not found”, you can verify.`,
       });
     } catch (error) {
-      setMessage({ kind: "error", text: error instanceof Error ? error.message : "Could not send to the admin." });
+      setMessage({ kind: "error", text: error instanceof Error ? friendlyError(error) : "Could not send to the admin." });
     } finally {
       setBusyId(null);
       void load(true);
@@ -620,7 +621,7 @@ export default function PaymentVerificationPage() {
           (result?.emailed ? " The customer was emailed." : " (No email was sent.)"),
       });
     } catch (error) {
-      setMessage({ kind: "error", text: error instanceof Error ? error.message : "Verification failed." });
+      setMessage({ kind: "error", text: error instanceof Error ? friendlyError(error) : "Verification failed." });
     } finally {
       setBusyId(null);
       void load(true);
@@ -760,7 +761,7 @@ export default function PaymentVerificationPage() {
             : `Payment rejected (${rejectReason}). The application was cancelled${result?.emailed ? " and the customer was emailed." : "."}`,
       });
     } catch (error) {
-      setRejectError(error instanceof Error ? error.message : "Rejection failed.");
+      setRejectError(error instanceof Error ? friendlyError(error) : "Rejection failed.");
     } finally {
       setBusyId(null);
       void load(true);
@@ -855,14 +856,16 @@ export default function PaymentVerificationPage() {
                             {bill?.due_date && <em> (due {formatDate(bill.due_date)})</em>}
                           </dd>
                         </div>
-                        {bill?.bill_date && bill?.due_date && (
+                        {(bill?.billing_period_start && bill?.billing_period_end) || (bill?.bill_date && bill?.due_date) ? (
                           <div>
-                            <dt>Billing period</dt>
+                            <dt>{bill?.billing_period_start && bill?.billing_period_end ? "Billing period" : "Bill date to due date"}</dt>
                             <dd>
-                              {formatDate(bill.bill_date)} – {formatDate(bill.due_date)}
+                              {bill?.billing_period_start && bill?.billing_period_end
+                                ? `${formatDate(bill.billing_period_start)} – ${formatDate(bill.billing_period_end)}`
+                                : `${formatDate(bill!.bill_date!)} – ${formatDate(bill!.due_date!)}`}
                             </dd>
                           </div>
-                        )}
+                        ) : null}
                         {s.group_id && groupOf(s).length > 1 && (
                           <div>
                             <dt>One receipt</dt>
@@ -1116,11 +1119,11 @@ export default function PaymentVerificationPage() {
                           {s.admin_check_note ? ` “${s.admin_check_note}”` : ""}
                         </>
                       ) : s.admin_check_status === "Waiting" ? (
-                        <>Sent to the admin — waiting for their “Received”/“Not found” reply in Telegram…</>
+                        <>Sent to the admin. Waiting for their “Received” or “Not found” reply…</>
                       ) : (
                         <>
-                          Online payment: send it to the admin to confirm the money arrived (they check {s.payment_method} and
-                          reply in Telegram), then verify.
+                          Online payment: send it to the admin to confirm the money arrived in {s.payment_method}, then
+                          verify.
                         </>
                       )}
                     </p>
@@ -1156,14 +1159,14 @@ export default function PaymentVerificationPage() {
                         disabled={ocr[s.id]?.state === "loading"}
                         onClick={() => void runOcr(s)}
                       >
-                        {ocr[s.id]?.state === "loading" ? "Reading…" : "🔍 Read & check receipt"}
+                        {ocr[s.id]?.state === "loading" ? "Reading…" : "Read and check receipt"}
                       </button>
                     )}
                     {bucket === "pending" && isOnline(s) && s.admin_check_status !== "Received" && (
                       <button
                         className={styles.ghost}
                         disabled={busy || s.admin_check_status === "Waiting"}
-                        title="Post this payment to the admin's Telegram for the GCash/wallet check"
+                        title="Ask the admin to check that this payment arrived"
                         onClick={() => void escalate(s)}
                       >
                         {s.admin_check_status === "Waiting"
@@ -1193,7 +1196,7 @@ export default function PaymentVerificationPage() {
                             title={
                               isOnline(s) && s.admin_check_status !== "Received"
                                 ? s.admin_check_status === "Waiting"
-                                  ? "Waiting for the admin to confirm this payment in Telegram"
+                                  ? "Waiting for the admin to confirm this payment"
                                   : s.admin_check_status === "NotFound"
                                     ? "The admin did not find this payment — reject it"
                                     : "Send it to the admin to confirm the money arrived first"

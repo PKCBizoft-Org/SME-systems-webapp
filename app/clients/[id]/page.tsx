@@ -25,6 +25,8 @@ import { planLabel, usePlanCatalog } from "@/lib/plans";
 import { openJobReport, type ReportCostLine } from "@/lib/jobReport";
 import { signatureImage } from "@/lib/signatureImage";
 import { useBusinessName } from "@/app/components/useBusinessName";
+import { friendlyError } from "@/lib/friendlyError";
+import { appAlert, appConfirm } from "@/app/components/AppDialog";
 
 // Leaflet is loaded from a CDN at runtime and ships no bundled types.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -368,7 +370,7 @@ export default function ClientDetailPage() {
         .single();
       if (clientError) {
         if (mounted) {
-          setError(clientError.message);
+          setError(friendlyError(clientError));
           setLoading(false);
         }
         return;
@@ -631,7 +633,7 @@ export default function ClientDetailPage() {
           latitude: "error",
           longitude: "error",
         }));
-        setNotice(`Could not save map pin: ${saveError.message}`);
+        setNotice(`Could not save map pin: ${friendlyError(saveError)}`);
         return;
       }
 
@@ -979,12 +981,12 @@ export default function ClientDetailPage() {
 
   // A technician reported "Cannot be installed"; once it is possible, the admin reopens it.
   const reopenHeld = async (repair: Repair) => {
-    if (!window.confirm("Reopen this installation? It goes back to the technicians' Open jobs and they get a notice.")) return;
+    if (!(await appConfirm("It goes back to the technicians' Open jobs and they get a notice.", { title: "Reopen this installation?", yes: "Reopen" }))) return;
     setDeletingId(repair.id);
     const { error: reopenError } = await createClient().rpc("reopen_held_job", { p_repair: repair.id });
     setDeletingId(null);
     if (reopenError) {
-      setError(reopenError.message);
+      setError(friendlyError(reopenError));
       return;
     }
     setRepairs((p) => p.map((x) => (x.id === repair.id ? { ...x, status: "Pending" } : x)));
@@ -1015,7 +1017,7 @@ export default function ClientDetailPage() {
       confirmLabel: "Remove",
     });
     if (!done) return;
-    if (done.emailFreed) window.alert(`${done.emailFreed} is free again. It can be used to sign up.`);
+    if (done.emailFreed) await appAlert(`${done.emailFreed} is free again. It can be used to sign up.`, { title: "Customer removed" });
     if (done.result === "deleted") router.push("/clients");
     else window.location.reload();
   };
@@ -1029,7 +1031,7 @@ export default function ClientDetailPage() {
       confirmLabel: "Restore",
     });
     if (done?.loginBack === "email_taken")
-      window.alert("Restored, but their old email is now used by another account. Set a new email for this customer under Email.");
+      await appAlert("Their old email is now used by another account. Set a new email for this customer under Email.", { title: "Restored" });
     if (done) window.location.reload();
   };
 
@@ -1480,7 +1482,7 @@ export default function ClientDetailPage() {
             <div className="locationToolCard">
               <div className="toolIcon">◎</div>
               <div className="toolCopy">
-                <b>Customer Service Area</b>
+                <b>Service area</b>
                 <small>
                   Automatically geocoded from this customer&apos;s Service Area.
                   The admin&apos;s browser location is never used.
@@ -1504,7 +1506,7 @@ export default function ClientDetailPage() {
             <div className="locationToolCard">
               <div className="toolIcon">⌖</div>
               <div className="toolCopy">
-                <b>Exact Customer Coordinates</b>
+                <b>Exact location (map pin)</b>
                 <small>
                   The map marker uses the latitude and longitude saved on this
                   customer&apos;s record, not the admin&apos;s current location.
@@ -1591,7 +1593,7 @@ export default function ClientDetailPage() {
                 <input
                   value={client.area || ""}
                   onChange={(e) => saveClientField("area", e.target.value)}
-                  placeholder="Barangay, town (e.g. Tagnanan, Mabini)"
+                  placeholder="Barangay and town"
                 />
                 <small className="fieldHint">
                   Barangay and town only: the map cannot find a purok. Keep the purok in the
@@ -1640,7 +1642,7 @@ export default function ClientDetailPage() {
                 </div>
               </div>
               <div className="autosaveNote">
-                <span>●</span> Changes are prepared automatically, then confirmed before Supabase saves them.
+                <span>●</span> Changes are checked first and saved only when you confirm.
               </div>
             </form>
           </div>
@@ -2319,10 +2321,10 @@ function LeafletCustomerMap({
         if (servicePoint) {
           points.push(servicePoint);
           leaflet
-            .marker(servicePoint, { icon: areaIcon, title: "Customer Service Area" })
+            .marker(servicePoint, { icon: areaIcon, title: "Service area" })
             .addTo(map)
             .bindPopup(
-              `<strong>Customer Service Area</strong><br/><span>${escapeHtml(serviceArea?.formattedAddress || "Service area")}</span>`,
+              `<strong>Service area</strong><br/><span>${escapeHtml(serviceArea?.formattedAddress || "Service area")}</span>`,
             );
         }
 

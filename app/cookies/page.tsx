@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import { LegalLayout } from "../components/LegalLayout";
 import styles from "../components/legal.module.css";
 
-export const metadata: Metadata = { title: "Cookie Notice" };
+export const metadata: Metadata = {
+  title: "Cookie Notice",
+  description: "PKC BIZOFT uses only essential cookies and storage to keep you signed in and your account safe. No ads and no tracking.",
+};
 
 export default function CookiesPage() {
   return (

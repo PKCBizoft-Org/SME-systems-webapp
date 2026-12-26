@@ -9,6 +9,7 @@ import { recordDelete } from "@/lib/recordDelete";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "../verification/verification.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Payment = { id: string; payment_date: string | null; amount_paid: number | null; payment_method: string | null };
 type Visit = { id: string; client_id: string; collector_id: string; outcome: "no_payment" | "no_answer"; note: string | null; visited_at: string };
@@ -93,7 +94,7 @@ export default function CollectionsPage() {
           if (!cancelled) setNames(new Map((clients.data || []).map((c) => [c.id, c.customer_name || "Customer"])));
         }
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Unable to load collections.");
+        if (!cancelled) setError(e instanceof Error ? friendlyError(e) : "Unable to load collections.");
       } finally {
         if (!cancelled) setLoading(false);
       }

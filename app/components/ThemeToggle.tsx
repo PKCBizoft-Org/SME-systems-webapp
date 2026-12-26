@@ -19,7 +19,7 @@ function isLight() {
   return document.documentElement.dataset.theme === "light";
 }
 
-export function ThemeToggle() {
+export function ThemeToggle({ variant = "pill" }: { variant?: "pill" | "menu" } = {}) {
   const light = useSyncExternalStore(subscribe, isLight, () => false);
 
   function toggle() {
@@ -34,7 +34,7 @@ export function ThemeToggle() {
     listeners.forEach((fn) => fn());
   }
 
-  const style: CSSProperties = {
+  const pill: CSSProperties = {
     display: "inline-flex",
     alignItems: "center",
     gap: 6,
@@ -47,6 +47,25 @@ export function ThemeToggle() {
     cursor: "pointer",
     whiteSpace: "nowrap",
   };
+  // A row in the account menu.
+  const row: CSSProperties = {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    width: "100%",
+    minHeight: 44,
+    padding: "8px 10px",
+    borderRadius: 10,
+    border: 0,
+    background: "transparent",
+    color: "inherit",
+    font: "inherit",
+    fontSize: 14,
+    fontWeight: 600,
+    textAlign: "left",
+    cursor: "pointer",
+  };
+  const style = variant === "menu" ? row : pill;
 
   return (
     <button

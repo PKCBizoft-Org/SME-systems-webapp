@@ -9,7 +9,11 @@ import styles from '@/app/components/docs/doc.module.css'
 // A bill as a printable statement (what is owed, what was paid, how to pay).
 // Opened from Accounting (Print / send link) or from a link sent to the customer.
 export const dynamic = 'force-dynamic'
-export const metadata: Metadata = { title: 'Billing statement', robots: { index: false, follow: false } }
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const { token } = await params
+  const title = readDocToken('i', token) ? 'Billing statement' : 'Statement link not valid'
+  return { title, robots: { index: false, follow: false } }
+}
 
 export default async function StatementLinkPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params

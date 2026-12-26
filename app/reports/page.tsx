@@ -21,7 +21,7 @@ const GROUPS: { title: string; reports: Report[] }[] = [
     reports: [
       { title: "Daily collection", href: "/accounting/reports", text: "What was collected on a day, by method. Printable.", roles: MONEY },
       { title: "Collections", href: "/accounting/collections", text: "This month vs last, the last 30 days, and who is most overdue.", roles: MONEY },
-      { title: "Cash, expenses and profit", href: "/accounting/money", text: "Cash PKC should have, what was spent, profit per month and the 12-month trend.", roles: MONEY },
+      { title: "Cash, expenses and profit", href: "/accounting/money", text: "Cash you should have on hand, what was spent, profit per month and the 12-month trend.", roles: MONEY },
       { title: "Revenue analytics", href: "/insights/analytics", text: "Billed vs collected per month, and revenue by plan.", roles: MONEY },
       { title: "Overdue, statements and exports", href: "/accounting/reports", text: "Unpaid bills, a customer's statement, and CSV downloads of payments, bills and expenses.", roles: MONEY },
       { title: "Referral payouts", href: "/accounting/referrals", text: "Referral rewards waiting to be paid.", roles: MONEY },
@@ -85,7 +85,7 @@ export default function ReportsHome() {
       <div className={styles.shell}>
         <section className={styles.hero}>
           <div>
-            <h1>Reports</h1>
+            <h1>All reports</h1>
             <p>Every report in one place. Pick what you want to know.</p>
           </div>
         </section>

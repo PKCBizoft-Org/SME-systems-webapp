@@ -597,3 +597,18 @@
     grid-column: 1;
   }
 }
+
+/* "Tap to flip" on touch screens, "Click to flip" with a mouse. */
+.flipHint::after {
+  content: "Tap to flip";
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .flipHint::after {
+    content: "Click to flip";
+  }
+}
+
+.cardBottom {
+  font-size: 12px;
+}

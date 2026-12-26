@@ -9,6 +9,7 @@ import { adminDelete } from "@/lib/adminDelete";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "../verification/verification.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Msg = { direction: "in" | "out" | "staff"; body: string | null; intent: string | null; created_at: string };
 type Chat = {
@@ -148,7 +149,7 @@ export default function MessengerStaffPage() {
         setTaught(body.taught || []);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load.");
+      setError(err instanceof Error ? friendlyError(err) : "Could not load.");
     } finally {
       setLoading(false);
     }
@@ -199,7 +200,7 @@ export default function MessengerStaffPage() {
       await load(tab);
       return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The request failed.");
+      setError(err instanceof Error ? friendlyError(err) : "The request failed.");
       return false;
     } finally {
       setBusy(null);
@@ -248,7 +249,7 @@ export default function MessengerStaffPage() {
             </Link>
             <h1>Messenger</h1>
             <p>
-              The bot answers the Facebook Page by itself. Here you see the chats it handed to you, people who want a
+              Once your Facebook Page is connected, the bot answers it by itself. Here you see the chats it handed to you, people who want a
               new connection, and questions it did not understand, so you can teach it. Reply to customers in the{" "}
               <a href={INBOX_URL} target="_blank" rel="noreferrer">
                 Page inbox

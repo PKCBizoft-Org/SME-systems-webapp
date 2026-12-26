@@ -1,276 +1,600 @@
-/* Shared chrome for the signed-in staff pages (clients, inventory, accounting, users). */
+/* Shared chrome for the signed-in staff pages: top bar, group menus, account menu, page row, phone menu. */
 
 .bar {
   position: sticky;
   top: 0;
   z-index: 40;
-  display: grid;
-  grid-template-columns: auto 1fr auto auto;
+  display: flex;
   align-items: center;
-  gap: 18px;
-  min-height: 68px;
-  padding: 0 clamp(14px, 3vw, 34px);
+  gap: 16px;
+  min-height: 64px;
+  padding: 0 clamp(14px, 2.4vw, 32px);
   border-bottom: 1px solid rgba(76, 232, 255, 0.1);
-  background: rgba(3, 10, 15, 0.78);
+  background: rgba(3, 10, 15, 0.86);
   -webkit-backdrop-filter: blur(16px) saturate(140%);
   backdrop-filter: blur(16px) saturate(140%);
 }
 
-/* a faint scan line under the bar */
-.bar::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(76, 232, 255, 0.55), transparent);
-  background-size: 220% 100%;
-  animation: barSweep 7s linear infinite;
-  opacity: 0.6;
-  pointer-events: none;
-}
+/* ---------- brand ---------- */
 
 .brand {
   display: inline-flex;
+  flex: 0 1 auto;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
+  min-width: 0;
+  max-width: 250px;
+  min-height: 44px;
   color: #eaf7ff;
   text-decoration: none;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
 }
 
 .brand img {
-  border-radius: 10px;
-  box-shadow: 0 0 18px rgba(30, 140, 255, 0.35);
-  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+  flex: 0 0 auto;
+  border-radius: 9px;
+  box-shadow: 0 0 14px rgba(30, 140, 255, 0.3);
 }
 
-.brand:hover img {
-  transform: rotate(-6deg) scale(1.06);
-}
-
-.brand strong {
-  color: #4ce8ff;
-}
-
-/* Signed in: the business's own name, with the platform underneath. */
-.brandTenant {
+.brandText {
   display: inline-flex;
   flex-direction: column;
-  line-height: 1.1;
-}
-
-.brandTenant small {
-  color: rgba(234, 247, 255, 0.55);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-}
-
-/* Tells staff the logo logs out (to the home page). */
-.homeTag {
-  padding: 3px 8px;
-  border: 1px solid rgba(76, 232, 255, 0.3);
-  border-radius: 999px;
-  color: rgba(234, 247, 255, 0.75);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-}
-
-.brand:hover .homeTag {
-  border-color: rgba(76, 232, 255, 0.6);
-  color: #4ce8ff;
-}
-
-.nav {
-  display: flex;
-  justify-content: flex-start;
-  gap: 4px;
   min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-x: contain;
-  -webkit-overflow-scrolling: touch;
-  touch-action: pan-x;
-  scroll-snap-type: x proximity;
-  scrollbar-width: none;
+  line-height: 1.15;
 }
 
-.nav::-webkit-scrollbar {
-  display: none;
-}
-
-.link {
-  position: relative;
-  flex: 0 0 auto;
-  scroll-snap-align: start;
-  padding: 9px 15px;
-  border-radius: 999px;
-  color: #8aa3b3;
-  font-size: 14px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: color 0.2s ease, background 0.2s ease, transform 0.2s ease;
-}
-
-.link:hover {
+.brandText strong {
+  overflow: hidden;
   color: #eaf7ff;
-  background: rgba(76, 232, 255, 0.08);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.link:active {
-  transform: scale(0.97);
+.brandText small {
+  overflow: hidden;
+  color: rgba(234, 247, 255, 0.55);
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.link:focus-visible {
+.brand:focus-visible,
+.menuButton:focus-visible,
+.navButton:focus-visible,
+.accountButton:focus-visible,
+.panelLink:focus-visible,
+.menuLink:focus-visible,
+.logout:focus-visible,
+.subLink:focus-visible,
+.drawerLink:focus-visible,
+.drawerClose:focus-visible {
   outline: 2px solid #4ce8ff;
   outline-offset: 2px;
 }
 
-.active {
-  color: #4ce8ff;
-  background: rgba(76, 232, 255, 0.12);
-  box-shadow: inset 0 0 0 1px rgba(76, 232, 255, 0.22), 0 0 22px rgba(76, 232, 255, 0.12);
+/* ---------- group menus (wide screens) ---------- */
+
+.nav {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
 }
 
-.session {
+.navItem {
+  position: relative;
+}
+
+.navButton {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 13px;
-  border-radius: 999px;
-  border: 1px solid rgba(54, 224, 161, 0.25);
-  background: rgba(54, 224, 161, 0.07);
-  color: #6ff0c0;
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-decoration: none;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #a9bfcc;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.navButton:hover,
+.navButton[aria-expanded="true"] {
+  color: #eaf7ff;
+  background: rgba(76, 232, 255, 0.08);
+}
+
+.navActive {
+  color: #4ce8ff;
+  background: rgba(76, 232, 255, 0.1);
+}
+
+.chevron {
+  width: 12px;
+  height: 12px;
+  opacity: 0.7;
+  transition: transform 0.15s ease;
+}
+
+[aria-expanded="true"] > .chevron {
+  transform: rotate(180deg);
+}
+
+.panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 60;
+  width: min(340px, calc(100vw - 32px));
+  padding: 10px;
+  border: 1px solid rgba(76, 232, 255, 0.22);
+  border-radius: 14px;
+  background: #07141c;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  animation: menuIn 0.14s ease-out;
+}
+
+.panelWide {
+  width: min(600px, calc(100vw - 32px));
+}
+
+.panelRight {
+  right: 0;
+  left: auto;
+}
+
+.panelTitle {
+  margin: 2px 10px 8px;
+  color: #6f8a9b;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.panelGrid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2px;
+}
+
+.panelWide .panelGrid {
+  grid-template-columns: 1fr 1fr;
+}
+
+.panelLink {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 44px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  color: #eaf7ff;
+  text-decoration: none;
+}
+
+.panelLink:hover {
+  background: rgba(76, 232, 255, 0.07);
+}
+
+.panelLink small {
+  color: #7f98a8;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.panelCurrent {
+  background: rgba(76, 232, 255, 0.1);
+}
+
+.panelLabel {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ---------- search + account ---------- */
+
+.searchSlot {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.account {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.accountButton {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 4px 8px 4px 4px;
+  border: 1px solid rgba(234, 247, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  color: #eaf7ff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.accountButton:hover,
+.accountButton[aria-expanded="true"],
+.accountOn {
+  border-color: rgba(76, 232, 255, 0.45);
+  background: rgba(76, 232, 255, 0.08);
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #1e8cff, #19b8d8);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* green dot: the session passed the email code and secondary password */
+.secureDot {
+  position: absolute;
+  left: 30px;
+  bottom: 5px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid #07141c;
+  border-radius: 50%;
+  background: #36e0a1;
+}
+
+.accountPanel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  display: grid;
+  gap: 2px;
+  width: min(300px, calc(100vw - 24px));
+  padding: 10px;
+  border: 1px solid rgba(76, 232, 255, 0.22);
+  border-radius: 14px;
+  background: #07141c;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  animation: menuIn 0.14s ease-out;
+}
+
+.accountHead {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 6px;
+  padding: 6px 10px 12px;
+  border-bottom: 1px solid rgba(234, 247, 255, 0.08);
+}
+
+.accountHead strong {
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.session i {
+.accountHead small {
+  overflow: hidden;
+  color: #7f98a8;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.secure {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: #6ff0c0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.secure i {
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: #36e0a1;
-  box-shadow: 0 0 0 0 rgba(54, 224, 161, 0.6);
-  animation: sessionPulse 2.4s ease-out infinite;
 }
 
-@keyframes barSweep {
-  from { background-position: 120% 0; }
-  to { background-position: -120% 0; }
+.menuLink {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 44px;
+  justify-content: center;
+  padding: 8px 10px;
+  border-radius: 10px;
+  color: #eaf7ff;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
 }
 
-@keyframes sessionPulse {
-  0% { box-shadow: 0 0 0 0 rgba(54, 224, 161, 0.55); }
-  70%, 100% { box-shadow: 0 0 0 8px rgba(54, 224, 161, 0); }
+.menuLink small {
+  color: #7f98a8;
+  font-size: 12.5px;
+  font-weight: 400;
 }
 
-/* At tablet widths, give the tabs a full-width row so the logo, search and
-   session controls cannot crowd or cover the first link. */
-@media (max-width: 1000px) {
-  .bar {
-    grid-template-columns: auto minmax(160px, 1fr) auto;
-    grid-template-areas:
-      "brand search session"
-      "nav nav nav";
-    gap: 8px 14px;
-    padding-top: 8px;
-    padding-bottom: 8px;
-  }
+.menuLink:hover,
+.menuLink[aria-current="page"] {
+  background: rgba(76, 232, 255, 0.07);
+}
 
-  .brand {
-    grid-area: brand;
+.menuRow {
+  display: flex;
+}
+
+.menuRow > * {
+  flex: 1 1 auto;
+}
+
+.logout {
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 10px;
+  border: 1px solid rgba(234, 247, 255, 0.14);
+  border-radius: 10px;
+  background: transparent;
+  color: #ffb4b6;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.logout:hover {
+  border-color: rgba(255, 120, 125, 0.45);
+  background: rgba(255, 90, 95, 0.08);
+}
+
+/* ---------- page row: the pages of the group you are in ---------- */
+
+.subnav {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 2px;
+  padding: 8px clamp(14px, 2.4vw, 32px);
+  border-bottom: 1px solid rgba(76, 232, 255, 0.07);
+  background: rgba(3, 10, 15, 0.55);
+}
+
+.subnavTitle {
+  margin-right: 10px;
+  padding-right: 12px;
+  border-right: 1px solid rgba(76, 232, 255, 0.14);
+  color: #4ce8ff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.subLink {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  color: #9fb6c4;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.subLink:hover {
+  color: #eaf7ff;
+  background: rgba(76, 232, 255, 0.06);
+}
+
+.subActive {
+  color: #eaf7ff;
+  background: rgba(76, 232, 255, 0.1);
+  box-shadow: inset 0 -2px 0 #4ce8ff;
+}
+
+/* ---------- phone and tablet menu ---------- */
+
+.menuButton {
+  display: none;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgba(234, 247, 255, 0.14);
+  border-radius: 12px;
+  background: transparent;
+  color: #eaf7ff;
+  cursor: pointer;
+}
+
+.menuButton svg,
+.drawerClose svg {
+  width: 20px;
+  height: 20px;
+}
+
+.drawerBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(2, 8, 12, 0.6);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+.drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(340px, 88vw);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 12px 28px;
+  border-right: 1px solid rgba(76, 232, 255, 0.18);
+  background: #06121a;
+  box-shadow: 20px 0 60px rgba(0, 0, 0, 0.5);
+  animation: drawerIn 0.18s ease-out;
+}
+
+.drawerHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 4px 12px;
+}
+
+.drawerClose {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgba(234, 247, 255, 0.14);
+  border-radius: 12px;
+  background: transparent;
+  color: #eaf7ff;
+  cursor: pointer;
+}
+
+.drawerSearch {
+  padding: 0 4px 8px;
+}
+
+.drawerSearch input {
+  width: 100%;
+  min-height: 44px;
+}
+
+.drawerGroup {
+  display: grid;
+  gap: 2px;
+  padding: 10px 0;
+  border-top: 1px solid rgba(234, 247, 255, 0.07);
+}
+
+.drawerTitle {
+  margin: 0 10px 4px;
+  color: #6f8a9b;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.drawerLink {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  color: #dceaf3;
+  text-decoration: none;
+}
+
+.drawerLink:hover {
+  background: rgba(76, 232, 255, 0.06);
+}
+
+.drawerCurrent {
+  background: rgba(76, 232, 255, 0.12);
+  color: #4ce8ff;
+}
+
+@keyframes menuIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes drawerIn {
+  from { transform: translateX(-24px); opacity: 0.4; }
+  to { transform: none; opacity: 1; }
+}
+
+/* Below 1200 px the group menus move into the slide-in menu; the page row stays and wraps. */
+@media (max-width: 1199px) {
+  .menuButton {
+    display: grid;
   }
 
   .nav {
-    grid-area: nav;
-    width: 100%;
-  }
-
-  .searchSlot {
-    grid-area: search;
-  }
-
-  .searchSlot input {
-    width: 100%;
-  }
-
-  .session {
-    grid-area: session;
+    display: none;
   }
 }
 
-/* Tablet: shorter session pill */
-@media (max-width: 900px) {
-  .session {
-    padding: 6px 10px;
-  }
-}
-
-/* Phone: brand + session on the first row, the navigation scrolls on its own row */
+/* Phones: one compact row (menu, business, account). Search lives in the menu; the page row is
+   replaced by the menu, which marks the page you are on. */
 @media (max-width: 760px) {
   .bar {
-    grid-template-columns: 1fr auto;
-    grid-template-areas:
-      "brand session"
-      "nav nav"
-      "search search";
-    gap: 6px 10px;
-    padding-top: 10px;
-    padding-bottom: 8px;
+    gap: 10px;
+    min-height: 60px;
+    padding: 0 12px;
   }
 
   .brand {
-    grid-area: brand;
-    min-width: 0;
+    flex: 1 1 auto;
+    max-width: none;
   }
 
-  .homeTag {
+  .searchSlot,
+  .subnav {
     display: none;
   }
 
-  .session {
-    grid-area: session;
-    font-size: 10px;
-    letter-spacing: 0.06em;
-    padding: 5px 9px;
-    min-width: 0;
-    max-width: 52vw;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .accountButton .chevron {
+    display: none;
   }
 
-  .nav {
-    grid-area: nav;
-    justify-content: flex-start;
-    margin: 0 -4px;
-    padding: 0 4px;
-  }
-
-  .link {
-    padding: 8px 14px;
+  .accountButton {
+    padding: 4px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bar::after,
-  .session i {
+  .panel,
+  .accountPanel,
+  .drawer {
     animation: none;
   }
 
-  .brand img,
-  .link {
+  .navButton,
+  .subLink,
+  .chevron {
     transition: none;
   }
 }
@@ -299,148 +623,4 @@
 
 @media (prefers-reduced-motion: reduce) {
   .aurora { animation: none; }
-}
-
-.searchSlot {
-  min-width: 0;
-}
-
-@media (max-width: 760px) {
-  .searchSlot {
-    grid-area: search;
-  }
-  .searchSlot input {
-    width: 100%;
-  }
-}
-
-/* Second row: the pages of the group you are in. Not sticky and no blur, so it
-   stays cheap on weak phones; it scrolls sideways when it does not fit. */
-.subnav {
-  position: relative;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 8px clamp(14px, 3vw, 34px);
-  border-bottom: 1px solid rgba(76, 232, 255, 0.07);
-  background: rgba(3, 10, 15, 0.55);
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-  animation: subnavIn 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.subnav::-webkit-scrollbar {
-  display: none;
-}
-
-/* With a mouse, show a slim scrollbar so the tabs past the edge can be reached. */
-@media (hover: hover) and (pointer: fine) {
-  .nav,
-  .subnav {
-    scrollbar-width: thin;
-    scrollbar-color: rgba(76, 232, 255, 0.35) transparent;
-  }
-  .nav::-webkit-scrollbar,
-  .subnav::-webkit-scrollbar {
-    display: block;
-    height: 6px;
-  }
-  .nav::-webkit-scrollbar-thumb,
-  .subnav::-webkit-scrollbar-thumb {
-    background: rgba(76, 232, 255, 0.35);
-    border-radius: 999px;
-  }
-}
-
-.subnavTitle {
-  flex: 0 0 auto;
-  margin-right: 10px;
-  padding-right: 14px;
-  border-right: 1px solid rgba(76, 232, 255, 0.14);
-  color: #4ce8ff;
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-}
-
-.subLink {
-  position: relative;
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 12px;
-  border-radius: 10px;
-  color: #8aa3b3;
-  font-size: 13.5px;
-  font-weight: 700;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: color 0.2s ease, background 0.2s ease;
-}
-
-.subLink:hover {
-  color: #eaf7ff;
-  background: rgba(76, 232, 255, 0.06);
-}
-
-.subLink:focus-visible {
-  outline: 2px solid #4ce8ff;
-  outline-offset: 2px;
-}
-
-/* underline that marks the page you are on */
-.subActive {
-  color: #eaf7ff;
-  background: rgba(76, 232, 255, 0.08);
-}
-
-.subActive::after {
-  content: "";
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 2px;
-  height: 2px;
-  border-radius: 2px;
-  background: #4ce8ff;
-  box-shadow: 0 0 10px rgba(76, 232, 255, 0.6);
-}
-
-.sessionOn {
-  border-color: rgba(54, 224, 161, 0.6);
-  background: rgba(54, 224, 161, 0.14);
-}
-
-@keyframes subnavIn {
-  from { opacity: 0; transform: translateY(-4px); }
-  to { opacity: 1; transform: none; }
-}
-
-@media (max-width: 760px) {
-  .subnav {
-    padding: 6px 12px;
-  }
-
-  .subnavTitle {
-    display: none;
-  }
-
-  .subLink {
-    font-size: 13px;
-    padding: 7px 10px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .subnav {
-    animation: none;
-  }
-
-  .subLink {
-    transition: none;
-  }
 }

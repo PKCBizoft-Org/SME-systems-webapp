@@ -5,6 +5,7 @@
 import { useCallback, useState } from "react";
 import { ProfileDialog, type ProfileDetails } from "../components/ProfileDialog";
 import { SiteNav } from "../components/SiteNav";
+import { PublicFooter } from "../components/PublicFooter";
 import styles from "./who-we-are.module.css";
 
 const founder = {
@@ -26,8 +27,6 @@ const coFounder = {
     "Co-founder of PKC BIZOFT. Built the company's technology: this website, the customer app for Android and iPhone, and the staff system behind billing, payments, repairs and inventory.",
   links: [
     { label: "Portfolio", href: "https://prince-aj-cuyos.princeajycuyos28.workers.dev/" },
-    { label: "Facebook", href: "https://www.facebook.com/Underrated.Prince.AJ" },
-    { label: "Instagram", href: "https://www.instagram.com/prinx_cys" },
     { label: "GitHub", href: "https://github.com/PRiNXCYS" },
   ],
 };
@@ -85,8 +84,8 @@ export default function WhoWeArePage() {
       description: coFounder.description,
       details: [
         { label: "Role", value: "Co-founder" },
-        { label: "Builds", value: "Web + app" },
-        { label: "Profile", value: "Public" },
+        { label: "Company", value: "PKC BIZOFT" },
+        { label: "Builds", value: "Website and app" },
       ],
       links: coFounder.links,
     };
@@ -108,8 +107,8 @@ export default function WhoWeArePage() {
               <p className={styles.muted}>About PKC BIZOFT</p>
               <h1>The people behind PKC BIZOFT.</h1>
               <p className={styles.lead}>
-                PKC BIZOFT (bizoftph.com, also known as Bizoft PH) provides business systems solutions: billing, accounting, inventory and
-                field-service systems for small and medium businesses. It was founded by Paul Kent Cairel with co-founder Prince AJ Y. Cuyos.
+                PKC BIZOFT builds and runs business systems for small and medium businesses in the Philippines: billing and payments,
+                accounting, inventory and field-service work. It was founded by Paul Kent Cairel, with co-founder Prince AJ Y. Cuyos.
               </p>
               <dl className={styles.glance}>
                 <div>
@@ -181,7 +180,7 @@ export default function WhoWeArePage() {
                     </span>
                     <span className={styles.cardBottom}>
                       <span>bizoftph.com</span>
-                      <span>Tap to flip</span>
+                      <span className={styles.flipHint} />
                     </span>
                     <span className={styles.shine} />
                   </span>
@@ -197,7 +196,7 @@ export default function WhoWeArePage() {
                     </span>
                     <span className={styles.cardBottom}>
                       <span>bizoftph.com</span>
-                      <span>Tap to flip</span>
+                      <span className={styles.flipHint} />
                     </span>
                     <span className={styles.shine} />
                   </span>
@@ -258,24 +257,7 @@ export default function WhoWeArePage() {
         </div>
       </section>
 
-      <footer className={styles.footer}>
-        <div className={`${styles.wrap} ${styles.footInner}`}>
-          <div>
-            <strong>PKC BIZOFT</strong>
-            <span>Business systems solutions, Philippines</span>
-          </div>
-          <nav aria-label="Footer">
-            <a href="/">Home</a>
-            <a href="/#systems">Systems</a>
-            <a href="/#contact">Contact</a>
-            <a href="/login">Log in</a>
-            <a href="/terms">Terms</a>
-            <a href="/privacy">Privacy</a>
-            <a href="/cookies">Cookies</a>
-          </nav>
-          <span className={styles.copy}>© 2026 PKC BIZOFT (Bizoft PH)</span>
-        </div>
-      </footer>
+      <PublicFooter />
 
       <ProfileDialog profile={profile} avatar={<Monogram initials={profileKey === "cofounder" ? coFounder.initials : founder.initials} />} onClose={closeProfile} />
     </main>

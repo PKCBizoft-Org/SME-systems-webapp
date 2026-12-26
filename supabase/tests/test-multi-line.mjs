@@ -24,6 +24,7 @@ await applyMigrations(db, [
   '20261206151000_multi_line_staff.sql',
   '20261206170000_multi_line_followups.sql',
   '20261206200000_claim_keeps_signup_address.sql',
+  '20261226140000_claim_moves_signup_history.sql',
 ])
 await seed(db)
 
@@ -238,6 +239,37 @@ await t('the sign-up address fills the empty address of the imported record', as
   eq(c.address, 'Typed by staff', 'staff address kept')
   eq(c.gender, 'Female', 'gender filled')
   eq((await one(`select count(*)::int n from public.clients where id = $1`, [APP])).n, 0, 'sign-up record removed')
+})
+
+section('8. Linking keeps the sign-up record history (it used to fail on the audit log)')
+await t('history moves to the real record and the pin fills an empty one', async () => {
+  const U6 = 'c0000000-0000-0000-0000-000000000006'
+  const APP = 'd0000000-0000-0000-0000-000000000081', REAL = 'd0000000-0000-0000-0000-000000000082'
+  await db.exec(`insert into auth.users (id, email) values ('${U6}', 'u6@pkc.test');
+    insert into public.clients (id, tenant_id, customer_name, installation_status, user_id, latitude, longitude) values
+      ('${APP}', '${ID.tenant}', 'Lyn Tan', 'Pending', '${U6}', 7.45, 125.81);
+    insert into public.clients (id, tenant_id, customer_name, installation_status) values
+      ('${REAL}', '${ID.tenant}', 'Lyn Tan', 'Installed');
+    insert into public.audit_log (id, tenant_id, client_id, changed_by_email, field_name, old_value, new_value) values
+      (900001, '${ID.tenant}', '${APP}', 'u6@pkc.test', 'latitude / longitude', null, '7.45, 125.81')`)
+  await db.query(`select public.claim_client_lines($1, $2)`, [U6, [REAL]])
+  const c = await one(`select user_id, latitude, longitude from public.clients where id = $1`, [REAL])
+  eq(c.user_id, U6, 'login moved')
+  eq(`${c.latitude},${c.longitude}`, '7.45,125.81', 'empty pin filled from sign-up')
+  eq((await one(`select client_id from public.audit_log where id = 900001`)).client_id, REAL, 'history kept on the real record')
+  eq((await one(`select count(*)::int n from public.clients where id = $1`, [APP])).n, 0, 'sign-up record removed')
+})
+await t('a pin staff already set is kept', async () => {
+  const U5 = 'c0000000-0000-0000-0000-000000000005'
+  const APP = 'd0000000-0000-0000-0000-000000000071', REAL = 'd0000000-0000-0000-0000-000000000072'
+  await db.exec(`insert into auth.users (id, email) values ('${U5}', 'u5@pkc.test');
+    insert into public.clients (id, tenant_id, customer_name, installation_status, user_id, latitude, longitude) values
+      ('${APP}', '${ID.tenant}', 'Ben Cruz', 'Pending', '${U5}', 7.45, 125.81);
+    insert into public.clients (id, tenant_id, customer_name, installation_status, latitude, longitude) values
+      ('${REAL}', '${ID.tenant}', 'Ben Cruz', 'Installed', 7.1, 125.6)`)
+  await db.query(`select public.claim_client_lines($1, $2)`, [U5, [REAL]])
+  const c = await one(`select latitude, longitude from public.clients where id = $1`, [REAL])
+  eq(`${c.latitude},${c.longitude}`, '7.1,125.6', 'staff pin kept')
 })
 
 summary()

@@ -9,6 +9,8 @@ import { recordDelete } from "@/lib/recordDelete";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "../reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
+import { appPrompt } from "@/app/components/AppDialog";
 
 type Tab = "cash" | "expenses" | "profit";
 
@@ -148,7 +150,7 @@ export default function MoneyPage() {
   const loadCash = useCallback(async () => {
     if (!tenantId) return;
     const { data, error: e } = await supabase.rpc("cash_on_hand", { p_tenant: tenantId, p_limit: 100 });
-    if (e) return setError(e.message);
+    if (e) return setError(friendlyError(e));
     setCash(data as Cash);
   }, [tenantId]);
 
@@ -161,7 +163,7 @@ export default function MoneyPage() {
       .order("expense_date", { ascending: false })
       .order("created_at", { ascending: false })
       .limit(200);
-    if (e) return setError(e.message);
+    if (e) return setError(friendlyError(e));
     setExpenses((data || []) as Expense[]);
   }, [tenantId]);
 
@@ -169,7 +171,7 @@ export default function MoneyPage() {
     if (!tenantId) return;
     const { from, to } = monthRange(month);
     const { data, error: e } = await supabase.rpc("profit_summary", { p_tenant: tenantId, p_from: from, p_to: to });
-    if (e) return setError(e.message);
+    if (e) return setError(friendlyError(e));
     setProfit(data as Profit);
   }, [tenantId, month]);
 
@@ -214,7 +216,7 @@ export default function MoneyPage() {
       p_note: moveNote.trim() || null,
     });
     setBusy(false);
-    if (e) return setError(e.message);
+    if (e) return setError(friendlyError(e));
     setMoveAmount("");
     setMoveNote("");
     void loadCash();
@@ -238,7 +240,7 @@ export default function MoneyPage() {
       if (upError) throw upError;
     } catch (err) {
       setBusy(false);
-      return setError(`Could not upload the proof photo: ${err instanceof Error ? err.message : "try again"}`);
+      return setError(`Could not upload the proof photo: ${err instanceof Error ? friendlyError(err) : "try again"}`);
     }
     const { error: e } = await supabase.rpc("add_expense", {
       p_tenant: tenantId,
@@ -251,7 +253,7 @@ export default function MoneyPage() {
       p_proof_path: proofPath,
     });
     setBusy(false);
-    if (e) return setError(e.message);
+    if (e) return setError(friendlyError(e));
     setExpAmount("");
     setExpDescription("");
     setExpFromNote("");
@@ -262,7 +264,7 @@ export default function MoneyPage() {
 
   async function openProof(path: string) {
     const { data, error: e } = await supabase.storage.from(PROOF_BUCKET).createSignedUrl(path, 600);
-    if (e || !data?.signedUrl) return setError(e?.message || "Could not open the proof photo.");
+    if (e || !data?.signedUrl) return setError(friendlyError(e, "Could not open the proof photo."));
     window.open(data.signedUrl, "_blank", "noopener");
   }
 
@@ -275,12 +277,12 @@ export default function MoneyPage() {
   }
 
   async function removeExpense(expense: Expense) {
-    const reason = window.prompt(`Remove "${expense.description}" (${formatPeso(expense.amount)})? Say why:`);
+    const reason = await appPrompt(`${expense.description} (${formatPeso(expense.amount)}) is removed from the totals. The reason is kept in the history.`, { title: "Remove this expense?", label: "Reason", placeholder: "e.g. Entered twice", required: true, yes: "Remove" });
     if (!reason || !reason.trim()) return;
     setBusy(true);
     const { error: e } = await supabase.rpc("void_expense", { p_id: expense.id, p_reason: reason.trim() });
     setBusy(false);
-    if (e) return setError(e.message);
+    if (e) return setError(friendlyError(e));
     void loadExpenses();
   }
 

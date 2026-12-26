@@ -6,6 +6,7 @@ import { createClient } from "../../lib/supabaseClient";
 import { formatDate, formatPeso } from "@/lib/format";
 import { SCHEDULE_TEXT } from "@/lib/billingSchedule";
 import styles from "./grace.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 const supabase = createClient();
 
@@ -45,7 +46,7 @@ export function GraceStages() {
       .select("id, client_id, bill_id, due_date, grace_until, disconnect_date, terminate_date, balance, closed, stage")
       .in("stage", [...STAGES])
       .gt("balance", 0);
-    if (err) return setError(err.message);
+    if (err) return setError(friendlyError(err));
     const list = ((data || []) as Row[]).filter((r) => !r.closed && r.client_id);
     setRows(list);
     const ids = [...new Set(list.map((r) => r.client_id as string))];
@@ -79,7 +80,7 @@ export function GraceStages() {
         : `Your bill ${row.bill_id ?? ""} of ${formatPeso(row.balance)} is unpaid and your service can be disconnected. Please pay now to avoid termination on ${formatDate(row.terminate_date)}.`;
     const { error: err } = await supabase.rpc("remind_customer", { p_client: row.client_id, p_message: message });
     setBusy(null);
-    if (err) return setError(err.message);
+    if (err) return setError(friendlyError(err));
     setSent((prev) => new Set(prev).add(row.id));
   }
 

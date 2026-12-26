@@ -14,6 +14,7 @@ import { formatDate, formatPeso } from "@/lib/format";
 import { planLabel, usePlanCatalog } from "@/lib/plans";
 import { billingDayText } from "@/lib/billingSchedule";
 import { useBusinessName } from "@/app/components/useBusinessName";
+import { friendlyError } from "@/lib/friendlyError";
 
 
 type Client = {
@@ -263,7 +264,7 @@ export default function AccountingPage() {
 
       if (billingResult.error) {
         setBilling([]);
-        setBillingError(billingResult.error.message);
+        setBillingError(friendlyError(billingResult.error));
       } else {
         setBilling((billingResult.data || []) as BillingRecord[]);
       }
@@ -280,7 +281,7 @@ export default function AccountingPage() {
 
       if (paymentsResult.error) {
         setPayments([]);
-        setPaymentsError(paymentsResult.error.message);
+        setPaymentsError(friendlyError(paymentsResult.error));
       } else {
         setPayments((paymentsResult.data || []) as PaymentRecord[]);
       }
@@ -292,7 +293,7 @@ export default function AccountingPage() {
       );
     } catch (error) {
       console.error("Accounting load error:", error);
-      if (error instanceof Error) setBillingError(error.message);
+      if (error instanceof Error) setBillingError(friendlyError(error));
     } finally {
       setLoading(false);
       setRefreshing(false);

@@ -80,8 +80,8 @@ async function getReleaseInfo(): Promise<ReleaseInfo | null> {
       // Size is optional.
     }
 
-    // Release tags look like "v1.3.7(LIVE)": show them as "v1.3.7 (LIVE)".
-    return { version: tag.replace(/\s*\(([^)]*)\)\s*$/, " ($1)"), size };
+    // Release tags look like "v1.3.7(LIVE)": show them as "1.3.7".
+    return { version: tag.replace(/\s*\([^)]*\)\s*$/, "").replace(/^v/i, ""), size };
   } catch {
     return null;
   }
@@ -211,8 +211,8 @@ export default async function DownloadPage({
 
             <p className={styles.note}>
               The APK is for Android phones. On an iPhone, open <a href="/app">bizoftph.com/app</a> in
-              Safari, tap Share, then Add to Home Screen. See <a href="#businesses">businesses on the app</a>. The file is hosted on GitHub and is the official PKC
-              NetLink build.
+              Safari, tap Share, then Add to Home Screen. See <a href="#businesses">businesses on the app</a>. The download comes from our
+              official release page.
             </p>
           </div>
 
