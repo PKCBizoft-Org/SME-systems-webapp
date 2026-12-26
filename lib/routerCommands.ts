@@ -48,7 +48,7 @@ function friendlyError(message: string): string {
   if (m.includes("business_locked"))
     return "The business account is locked.";
   if (m.includes("row-level security") || m.includes("violates") || m.includes("check constraint"))
-    return "This line has no plan set yet, or it isn't linked to this router. The plan is set automatically when the installation is completed (or an admin can set it in the customer's Details tab); then link the router and uplink group here and try again.";
+    return "The router command was refused: the line's saved plan, router or uplink group doesn't match this command. Reload the page and try again; if it keeps happening, check the line's plan in the Details tab and its router and uplink group here.";
   return message || "Could not queue the command.";
 }
 
