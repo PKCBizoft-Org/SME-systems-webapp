@@ -180,8 +180,27 @@ export default function RouterLinePanel({
     let desiredProfile: string | null | undefined;
     if (action === "reconnect" || action === "create") desiredProfile = profileFor(line)?.profile_name;
     if (action === "change_profile") {
+      // Change the line's plan itself (billing + router together); the same plan just re-sends its profile.
       const planId = picked[line.id] || line.plan_id || "";
-      desiredProfile = optsFor(line).find((p) => p.plan_id === planId)?.profile_name;
+      if (!planId) return;
+      const planName = optsFor(line).find((p) => p.plan_id === planId)?.plan_name || "the new plan";
+      setBusy(line.id);
+      setMessage(null);
+      const { data, error } = await createClient().rpc("network_change_line_plan", { p_service: line.id, p_plan: planId });
+      setBusy(null);
+      if (error) {
+        setMessage({ ok: false, text: error.message.includes("feature_not_in_plan") ? "Router control isn't included in this business's plan." : error.message });
+        return;
+      }
+      setMessage({
+        ok: true,
+        text: data === "reapplied"
+          ? "Current plan sent to the router again. The gateway applies it shortly."
+          : `Plan changed to ${planName}. The router switches shortly; the next bill uses the new price.`,
+      });
+      setPicked((p) => { const n = { ...p }; delete n[line.id]; return n; });
+      setTimeout(load, 1500);
+      return;
     }
     setBusy(line.id);
     setMessage(null);
