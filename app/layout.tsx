@@ -46,8 +46,8 @@ export const metadata: Metadata = {
     siteName: "PKC BIZOFT",
     title: "PKC BIZOFT | Business Systems Solutions",
     description: "Billing, accounting, inventory and field-service systems for small and medium businesses in the Philippines.",
-    images: ["/pkc-logo.webp"],
   },
+  twitter: { card: "summary_large_image" },
 };
 
 // Tells Google and Bing who we are, so searches for our name show our site and logo.

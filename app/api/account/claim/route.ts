@@ -114,6 +114,12 @@ export async function POST(request: NextRequest) {
     p_uid: user.id,
     p_targets: [pending.client_id, ...((pending.extra_client_ids as string[] | null) || [])],
   })
-  if (error) return NextResponse.json({ error: error.message || 'Could not link your account.' }, { status: 400 })
+  if (error) {
+    // Messages our own checks raise (P0001) are written for customers; anything else is a
+    // database detail the customer should not see.
+    const text = error.code === 'P0001' && error.message ? error.message : 'We could not link your account right now. Please try again, or ask our staff to link it for you.'
+    if (error.code !== 'P0001') console.error('claim_client_lines failed', error.code, error.message)
+    return NextResponse.json({ error: text }, { status: 400 })
+  }
   return NextResponse.json({ ok: true, client: linked })
 }

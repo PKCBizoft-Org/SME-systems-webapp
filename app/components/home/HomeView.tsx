@@ -9,13 +9,13 @@ import { PhoneMock, Showcase, SystemIcon } from "./HomeShowcase";
 import show from "./showcase.module.css";
 import { HOME_TEXT, LANG_KEY, LANGS, fill, type Lang } from "./homeText";
 import styles from "./home.module.css";
+import { PublicFooter } from "../PublicFooter";
+import { SUPPORT } from "@/lib/contact";
 
 const APP_DOWNLOAD_URL = "/download";
-const CONTACT_PHONE = "09057404840";
-const CONTACT_PHONE_LABEL = "0905 740 4840";
-const FACEBOOK_URL = "https://www.facebook.com/PKCGrpofCmpny";
-const MESSENGER_URL = "https://m.me/PKCGrpofCmpny";
-const CONTACT_EMAIL = "pkc.netlink.biz@gmail.com";
+const FACEBOOK_URL = SUPPORT.facebook;
+const MESSENGER_URL = SUPPORT.messenger;
+const CONTACT_EMAIL = SUPPORT.email;
 
 // The lowest plan that has each system, in the order of HOME_TEXT.systems
 // (matches business_plans and lib/features.ts: Starter has the core only).
@@ -280,7 +280,7 @@ export default function HomeView() {
           <h2>{t.contactTitle}</h2>
           <p className={styles.lead}>{t.contactText}</p>
           <div className={styles.heroActions}>
-            <a className={styles.btn} href={`tel:${CONTACT_PHONE}`}>{t.call} {CONTACT_PHONE_LABEL}</a>
+            <a className={styles.btn} href={SUPPORT.phoneHref}>{t.call} {SUPPORT.phoneDisplay}</a>
             <a className={styles.link} href={MESSENGER_URL} target="_blank" rel="noopener noreferrer">{t.messenger} ↗</a>
             <a className={styles.link} href={`mailto:${CONTACT_EMAIL}`}>{t.emailUs}: {CONTACT_EMAIL}</a>
             <a className={styles.link} href={FACEBOOK_URL} target="_blank" rel="noopener noreferrer">{t.facebook} ↗</a>
@@ -288,24 +288,7 @@ export default function HomeView() {
         </div>
       </section>
 
-      <footer className={styles.footer}>
-        <div className={`${styles.wrap} ${styles.footInner}`}>
-          <div>
-            <strong>PKC BIZOFT</strong>
-            <span>{t.footerTag}</span>
-          </div>
-          <nav aria-label="Footer">
-            <a href="/who-we-are">{t.navWho}</a>
-            <a href="/download">{t.getApp}</a>
-            <a href="/login">{t.logIn}</a>
-            <a href="/terms">Terms</a>
-            <a href="/privacy">Privacy</a>
-            <a href="/cookies">Cookies</a>
-            <a href="/guide">Guide</a>
-          </nav>
-          <span className={styles.copy}>© 2026 PKC BIZOFT (Bizoft PH)</span>
-        </div>
-      </footer>
+      <PublicFooter />
 
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(FAQ_JSON_LD) }} />
     </main>

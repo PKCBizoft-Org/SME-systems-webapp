@@ -326,8 +326,8 @@ export default function LoginPage() {
 
       <footer className={s.footer}>
         <span>© 2026 PKC BIZOFT</span>
-        <a href="/terms">Terms</a>
-        <a href="/privacy">Privacy</a>
+        <a href="/business-terms">Terms</a>
+        <a href="/business-privacy">Privacy</a>
         <a href="/cookies">Cookies</a>
       </footer>
     </div>

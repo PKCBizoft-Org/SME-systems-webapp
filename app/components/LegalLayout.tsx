@@ -2,15 +2,20 @@
 import type { ReactNode } from "react";
 import styles from "./legal.module.css";
 import { SiteNav } from "./SiteNav";
+import { PublicFooter } from "./PublicFooter";
+import { SUPPORT } from "@/lib/contact";
 
 export const LEGAL_UPDATED = "November 3, 2026";
-export const CONTACT_EMAIL = "pkc.netlink.biz@gmail.com";
+export const CONTACT_EMAIL = SUPPORT.email;
 
+// BIZOFT's own terms first, then PKC NetLink's customer terms (the app opens those).
 const LINKS = [
-  { href: "/terms", label: "Terms" },
-  { href: "/privacy", label: "Privacy" },
+  { href: "/business-terms", label: "Terms of Service" },
+  { href: "/business-privacy", label: "Privacy Notice" },
   { href: "/cookies", label: "Cookies" },
-  { href: "/guide", label: "How to use the app" },
+  { href: "/terms", label: "Customer terms" },
+  { href: "/privacy", label: "Customer privacy" },
+  { href: "/guide", label: "User guide" },
 ];
 
 export function LegalLayout({
@@ -50,6 +55,7 @@ export function LegalLayout({
           .
         </div>
       </div>
+      <PublicFooter />
     </main>
   );
 }

@@ -3,17 +3,21 @@ import type { Metadata } from "next";
 import { LegalLayout } from "../components/LegalLayout";
 import styles from "../components/legal.module.css";
 import g from "./guide.module.css";
+import { SUPPORT } from "@/lib/contact";
 
-export const metadata: Metadata = { title: "How to use PKC BIZOFT" };
+export const metadata: Metadata = {
+  title: "User guide",
+  description: "A short walk-through of the app and the staff pages for customers, technicians, collectors, accounting and admins.",
+};
 
 type Step = [string, string];
 
 const CUSTOMER: Step[] = [
   ["Create your account", "Open the app (on iPhone: bizoftph.com/app in Safari, then Add to Home Screen) or the website, choose Sign up, fill in your name, email, mobile number and address, then enter the 6-digit code we email you. Read and accept the Terms and Privacy Policy."],
-  ["Apply for a plan", "On Home, tap Apply for a Plan, pick a speed (50, 100 or 200 Mbps) and pay the one-time installation fee. Send the reference number and a photo of your proof. Your first bill, for the days left in the billing month, is made the day the installation is done."],
+  ["Apply for a plan", "On Home, tap Apply for a Plan, pick a plan and pay the one-time installation fee. Send the reference number and a photo of your proof. Your first bill, for the days left in the billing month, is made the day the installation is done."],
   ["Wait for approval", "Accounting checks your payment. You will get a notice, and the progress card on Home shows each step: payment checked, technician assigned, technician arrived, started working, completed."],
   ["Installation day", "A technician comes to your address. If you are not home, you can sign off in the app afterwards. Billing starts after sign-off."],
-  ["Pay your bills", "Open Plan & Bills. Each bill shows its due date, grace period and disconnection date. Tap Pay (or pay all open bills at once), choose GCash, Maya, GoTyme, BPI or bank, and upload your proof. You can also pay a collector in cash. Accounting confirms it, and if you were disconnected you are reconnected automatically."],
+  ["Pay your bills", "Open Plan & Bills. Each bill shows its due date, grace period and disconnection date. Tap Pay (or pay all open bills at once), choose one of the payment methods your provider accepts (for example GCash, Maya or a bank transfer), and upload your proof. You can also pay a collector in cash. Accounting confirms it, and if you were disconnected you are reconnected automatically."],
   ["Request a repair", "Go to Requests, choose the problem, add a photo if you can, and send. A technician is assigned and you can chat with them from the request."],
   ["Refer and earn", "Open Referrals, share your code. You earn when your friend is installed and has paid."],
   ["Stay informed", "The inbox and push notifications tell you about bills, reminders from Accounting, outages and job updates. Profile has your details, password and sign out."],
@@ -36,8 +40,8 @@ const COLLECTOR: Step[] = [
 ];
 
 const ACCOUNTING: Step[] = [
-  ["Check payments", "On the Accounting page, the top card lists payments waiting. For GCash, Maya, GoTyme and BPI, send the payment for admin check; once the admin replies Received in Telegram, verify it. Reject with a reason if the money did not arrive."],
-  ["Customers and bills", "Open a customer to see their bills, payments, billing day and service status. You can add an Installation Fee, Reconnection Fee (fixed ₱250) or Adjustment bill and send a reminder."],
+  ["Check payments", "On the Accounting page, the top card lists payments waiting. For e-wallet and bank payments, you can first send the payment for an admin check; once the admin confirms the money arrived, verify it. Reject with a reason if the money did not arrive."],
+  ["Customers and bills", "Open a customer to see their bills, payments, billing day and service status. You can add an Installation Fee, Reconnection Fee or Adjustment bill and send a reminder."],
   ["Grace and disconnection", "The Grace and disconnection panel lists who is late, grouped by stage, with a Remind button."],
   ["Collections and reports", "Collections shows money in by day and month. Reports and Insights show revenue and tickets."],
   ["Referral payouts", "Under More, approve or reject referral withdrawals."],
@@ -101,9 +105,9 @@ export default function GuidePage() {
         <Steps key={r.id} {...r} />
       ))}
       <div className={g.help}>
-        Stuck? The Help center in the app has quick fixes (Wi-Fi, slow speed, billing). Still down? Call or text{" "}
-        <a href="tel:09057404840">0905 740 4840</a>, or{" "}
-        <a href="https://m.me/PKCGrpofCmpny" target="_blank" rel="noopener noreferrer">message us on Messenger</a>.
+        Stuck? The Help center in the app has quick fixes (Wi-Fi, slow speed, billing). Still need help? Call or text{" "}
+        <a href={SUPPORT.phoneHref}>{SUPPORT.phoneDisplay}</a>, or{" "}
+        <a href={SUPPORT.messenger} target="_blank" rel="noopener noreferrer">message us on Messenger</a>.
       </div>
     </LegalLayout>
   );
