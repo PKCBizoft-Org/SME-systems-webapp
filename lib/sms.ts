@@ -113,31 +113,31 @@ export function billingSmsText(
 ) {
   const biz = (d.business || 'PKC NetLink').trim()
   const first = (d.name || '').trim().split(/\s+/)[0]
-  const hi = first ? `Hi ${first}, ` : ''
+  const hi = first ? `Hi ${first}, ` : 'Hi, '
   // "installation fee bill INS-0001", "bill SAM-00012" (monthly)
   const kindLabel = d.billType && d.billType !== 'Monthly' ? `${d.billType.toLowerCase()} bill` : 'bill'
   const bill = d.billRef ? `${kindLabel} ${d.billRef}` : `your ${kindLabel}`
   switch (kind) {
     case 'bill_new':
-      return `${biz}: ${hi}${bill} for ${php(d.amount)} is out, due ${shortDate(d.due)}. Pay in the app under Plan & Bills.`
+      return `${hi}${bill} for ${php(d.amount)} is out, due ${shortDate(d.due)}. Pay in the app under Plan & Bills.`
     case 'due_soon':
-      return `${biz}: ${hi}reminder: ${bill} for ${php(d.amount)} is due on ${shortDate(d.due)}. Pay in the app under Plan & Bills.`
+      return `${hi}reminder: ${bill} for ${php(d.amount)} is due on ${shortDate(d.due)}. Pay in the app under Plan & Bills.`
     case 'due_today':
-      return `${biz}: ${hi}your ${bill} for ${php(d.amount)} is due today (${shortDate(d.due)}). Pay in the app under Plan & Bills.`
+      return `${hi}your ${bill} for ${php(d.amount)} is due today (${shortDate(d.due)}). Pay in the app under Plan & Bills.`
     case 'submitted':
-      return `${biz}: ${hi}your payment of ${php(d.amount)}${d.billRef ? ` for ${bill}` : ''} is under review. We will text you once Accounting approves it.`
+      return `${hi}your payment of ${php(d.amount)}${d.billRef ? ` for ${bill}` : ''} is under review. We will text you once Accounting approves it.`
     case 'rejected':
-      return `${biz}: ${hi}your payment of ${php(d.amount)} was not approved${d.reason ? ` (${d.reason})` : ''}. Please check it in the app and send it again.`
+      return `${hi}your payment of ${php(d.amount)} was not approved${d.reason ? ` (${d.reason})` : ''}. Please check it in the app and send it again.`
     case 'grace_last':
-      return `${biz}: ${hi}${php(d.amount)} for ${bill} is still unpaid. Today is the last day to pay to avoid suspension tomorrow.`
+      return `${hi}${php(d.amount)} for ${bill} is still unpaid. Today is the last day to pay to avoid suspension tomorrow.`
     case 'disconnect':
-      return `${biz}: ${hi}your service is suspended due to unpaid ${bill} (${php(d.amount)}). Pay in the app under Plan & Bills to reconnect.`
+      return `${hi}your service is suspended due to unpaid ${bill} (${php(d.amount)}). Pay in the app under Plan & Bills to reconnect.`
     case 'terminated':
-      return `${biz}: ${hi}your account was terminated due to unpaid ${bill} (${php(d.amount)}). Please contact ${biz} to restore your service.`
+      return `${hi}your account was terminated due to unpaid ${bill} (${php(d.amount)}). Please contact ${biz} to restore your service.`
     case 'reconnected':
-      return `${biz}: ${hi}your internet service has been reconnected. Thank you for settling your account!`
+      return `${hi}your internet service has been reconnected. Thank you for settling your account!`
     case 'paid': {
-      const base = `${biz}: ${hi}payment approved! We have received your ${php(d.amount)}${d.receipt ? `, receipt ${d.receipt}` : ''}. Thank you!`
+      const base = `${hi}payment approved! We have received your ${php(d.amount)}${d.receipt ? `, receipt ${d.receipt}` : ''}. Thank you!`
       const withLink = d.link ? `${base} Receipt: ${d.link.replace(/^https?:\/\//, '')}` : base
       return withLink.length <= 160 ? withLink : base
     }
@@ -145,7 +145,7 @@ export function billingSmsText(
       // The customer is the check on the collector: if they did not pay, they call right away.
       const who = (d.collector || '').trim().split(/\s+/)[0] || 'Our collector'
       const call = d.hotline ? `call ${d.hotline.trim()}` : `contact ${biz}`
-      return `${biz}: ${hi}${who} collected ${php(d.amount)} cash for ${bill}. Accounting will confirm it. Not you? Please ${call} right away.`
+      return `${hi}${who} collected ${php(d.amount)} cash for ${bill}. Accounting will confirm it. Not you? Please ${call} right away.`
     }
   }
 }

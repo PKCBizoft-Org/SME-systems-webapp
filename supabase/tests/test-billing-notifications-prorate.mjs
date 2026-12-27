@@ -38,6 +38,7 @@ await applyMigrations(db, [
   '20261206210000_billing_event_emails.sql',
   '20261012170000_notify_technicians_new_installation.sql',
   '20261208120000_billing_notifications_prorating_and_newline.sql',
+  '20261227100000_reminder_flow_paul.sql',
 ])
 await seed(db)
 
@@ -188,7 +189,7 @@ await t('a Waived monthly bill is not billed again', async () => {
 })
 
 section('3. Billing SMS & Email notifications')
-await t('SMS picks due_soon (3d), due_today, disconnect, and terminated', async () => {
+await t('SMS (PKC 2026-12-27) only on due day, suspension and termination: no 3-days-before text', async () => {
   await db.exec(`
     update public.tenants set sms_enabled = true where id = '${ID.tenant}';
     delete from public.sms_sent;
@@ -208,7 +209,7 @@ await t('SMS picks due_soon (3d), due_today, disconnect, and terminated', async 
 
   const rows = (await q(`select kind, bill_ref from public.pending_billing_sms() order by bill_ref, kind`))
     .map((r) => `${r.kind}:${r.bill_ref}`).join(',')
-  eq(rows, 'due_today:SMS-D0,due_soon:SMS-D3,terminated:SMS-TERM')
+  eq(rows, 'due_today:SMS-D0,terminated:SMS-TERM')
 })
 
 await t('Email picks due_soon, due0, daily overdue before suspension, and terminated', async () => {
@@ -228,6 +229,40 @@ await t('Email picks due_soon, due0, daily overdue before suspension, and termin
   const rows = (await q(`select kind, bill_ref from public.pending_billing_event_emails() order by bill_ref, kind`))
     .map((r) => `${r.kind}:${r.bill_ref}`).join(',')
   eq(rows, 'overdue_daily_2026-12-20:EM-DAILY,terminated:EM-TERM')
+})
+
+await t('Email: last grace day gets grace_last only (no daily email the same day)', async () => {
+  await db.exec(`delete from public.billing_reminders_sent; delete from public.billing;
+    update public.clients set disconnection_flag = false, installation_status = 'Installed', email = 'c1@pkc.test' where id = '${ID.c1}';`)
+  await addBill(db, { client: ID.c1, billId: 'EM-GRACE', amount: 750, dueOffset: -4, periodStartOffset: -20 })
+  await db.exec(`update public.billing set bill_date = ${today} - 15, due_date = ${today} - 4, grace_until = ${today}, disconnect_date = ${today} + 1, terminate_date = ${today} + 11 where bill_id = 'EM-GRACE'`)
+  const rows = (await q(`select kind from public.pending_billing_event_emails() where bill_ref = 'EM-GRACE' order by kind`)).map((r) => r.kind).join(',')
+  eq(rows, 'grace_last')
+})
+
+await t('Email: suspended customers get a daily reminder until termination', async () => {
+  await db.exec(`delete from public.billing_reminders_sent; delete from public.billing;
+    update public.clients set disconnection_flag = true, installation_status = 'Installed', email = 'c1@pkc.test' where id = '${ID.c1}';`)
+  await addBill(db, { client: ID.c1, billId: 'EM-SUSP', amount: 750, dueOffset: -10, periodStartOffset: -30 })
+  await db.exec(`update public.billing set bill_date = ${today} - 20, due_date = ${today} - 10, grace_until = ${today} - 6, disconnect_date = ${today} - 5, terminate_date = ${today} + 5 where bill_id = 'EM-SUSP'`)
+  const kinds = async () => (await q(`select kind from public.pending_billing_event_emails() where bill_ref = 'EM-SUSP' order by kind`)).map((r) => r.kind).join(',')
+  eq(await kinds(), 'suspended_daily_2026-12-20')
+  await db.exec(`insert into public.billing_reminders_sent (billing_id, kind) select id, 'suspended_daily_2026-12-20' from public.billing where bill_id = 'EM-SUSP'`)
+  eq(await kinds(), '', 'once per day')
+  await db.exec(`delete from public.billing_reminders_sent; update public.billing set disconnect_date = ${today}, grace_until = ${today} - 1 where bill_id = 'EM-SUSP'`)
+  eq(await kinds(), 'disconnect', 'suspension day: the notice, not the daily reminder')
+  await db.exec(`update public.clients set disconnection_flag = false where id = '${ID.c1}'`)
+})
+
+await t('SMS: suspended customers are not texted daily', async () => {
+  await db.exec(`delete from public.sms_sent; update public.clients set disconnection_flag = true where id = '${ID.c1}';
+    update public.billing set disconnect_date = ${today} - 5 where bill_id = 'EM-SUSP'`)
+  eq((await q(`select kind from public.pending_billing_sms() where bill_ref = 'EM-SUSP'`)).length, 0)
+  await db.exec(`update public.clients set disconnection_flag = false where id = '${ID.c1}'`)
+})
+
+await t('the older reminder list is retired (no due5 / late1 / late7)', async () => {
+  eq((await q(`select * from public.pending_billing_reminders()`)).length, 0)
 })
 
 await t('reconnection trigger pings /api/sms/reconnected when disconnection_flag clears', async () => {

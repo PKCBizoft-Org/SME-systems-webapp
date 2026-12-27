@@ -48,7 +48,6 @@ export async function POST(request: NextRequest) {
     .select('ref_id')
   if (!claimed || claimed.length === 0) return NextResponse.json({ ok: true, skipped: 'already sent' })
 
-  const biz = (tenant.name || 'PKC NetLink').trim()
   const until = outage.ends_at
     ? ` Expected back by ${new Date(outage.ends_at).toLocaleString('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`
     : ''
@@ -56,8 +55,8 @@ export async function POST(request: NextRequest) {
   const detail = String(outage.message || '').replace(/\s+/g, ' ').trim().slice(0, 180)
   const text =
     event === 'resolved'
-      ? `${biz}: Service is back to normal in your area (${String(outage.title || 'outage').slice(0, 60)}). Thank you for your patience! If you still have no internet, restart your modem.`
-      : `${biz} advisory: ${String(outage.title || 'Service interruption').slice(0, 60)}. ${detail}${until}`
+      ? `Service is back to normal in your area (${String(outage.title || 'outage').slice(0, 60)}). Thank you for your patience! If you still have no internet, restart your modem.`
+      : `Advisory: ${String(outage.title || 'Service interruption').slice(0, 60)}. ${detail}${until}`
 
   try {
     const queued = await sendBulkSms(mobiles, text)

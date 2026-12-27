@@ -703,7 +703,7 @@ async function sendLinkCode(
   })
   if (!willSend) return { ...codeSent, intent: pick ? 'link_sms_off' : 'link_not_found' }
   try {
-    await sendSms(mobile, `${biz}: Your Messenger link code is ${code}. It expires in ${CODE_TTL_MIN} minutes. Do not share it with anyone.`)
+    await sendSms(mobile, `Your Messenger link code is ${code}. It expires in ${CODE_TTL_MIN} minutes. Do not share it with anyone.`)
   } catch (err) {
     console.error('Messenger link SMS failed:', err instanceof Error ? err.message : err)
     await update({ pending_client_id: null, needs_staff: true })
