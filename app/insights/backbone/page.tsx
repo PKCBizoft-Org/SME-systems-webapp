@@ -25,6 +25,8 @@ type Job = {
   completed_at: string | null;
 };
 type Tech = { user_id: string; name: string };
+type TruckConfig = { holder_user_id: string | null; holders: { user_id: string; items: number }[] };
+type TruckUsage = { configured: boolean; used: { id: string; name: string; unit: string; qty: number; created_at: string }[] };
 
 const STATUS_LABEL: Record<Job["status"], string> = {
   open: "Open",
@@ -50,6 +52,9 @@ export default function BackbonePage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [photos, setPhotos] = useState<{ job: Job; before?: string; after?: string } | null>(null);
+  const [truckConfig, setTruckConfig] = useState<TruckConfig | null>(null);
+  const [truckHolder, setTruckHolder] = useState("");
+  const [truckUsage, setTruckUsage] = useState<{ job: Job; report: TruckUsage } | null>(null);
 
   const load = useCallback(async () => {
     const { data: session } = await supabase.auth.getSession();
@@ -67,6 +72,14 @@ export default function BackbonePage() {
     const admin = (memberRes.data || []).find((m) => m.role === "admin");
     setTenantId(admin?.tenant_id || "");
     if (!overviewRes.error) setTechs(((overviewRes.data as { technicians: Tech[] })?.technicians || []) as Tech[]);
+    if (admin?.tenant_id) {
+      const { data: config, error: configError } = await supabase.rpc("backbone_truck_configuration", { p_tenant: admin.tenant_id });
+      if (!configError) {
+        const value = config as TruckConfig;
+        setTruckConfig(value);
+        setTruckHolder(value.holder_user_id || "");
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -120,6 +133,24 @@ export default function BackbonePage() {
     const sign = async (path: string | null) =>
       path ? (await supabase.storage.from("backbone-photos").createSignedUrl(path, 600)).data?.signedUrl : undefined;
     setPhotos({ job, before: await sign(job.before_photo_path), after: await sign(job.after_photo_path) });
+  }
+
+  async function showTruckUsage(job: Job) {
+    const { data, error: rpcError } = await supabase.rpc("backbone_truck_materials", { p_job: job.id });
+    if (rpcError) return setError(friendlyError(rpcError));
+    setTruckUsage({ job, report: data as TruckUsage });
+  }
+
+  async function saveTruckSource() {
+    if (!tenantId || !truckHolder) return;
+    setBusy(true);
+    const { error: rpcError } = await supabase.rpc("configure_backbone_truck_source", {
+      p_tenant: tenantId, p_holder: truckHolder,
+    });
+    setBusy(false);
+    if (rpcError) return setError(friendlyError(rpcError));
+    setNotice("Service truck stock record linked. Technicians can now record backbone materials from it.");
+    void load();
   }
 
   if (!access.authorized) return null;
@@ -270,6 +301,7 @@ export default function BackbonePage() {
                           )}
                         </td>
                         <td className={styles.right}>
+                          <button className={styles.btn} onClick={() => void showTruckUsage(j)}>Truck materials</button>
                           {j.status === "done" && (j.before_photo_path || j.after_photo_path) && (
                             <button className={styles.btn} onClick={() => void showPhotos(j)}>Photos</button>
                           )}
@@ -290,6 +322,38 @@ export default function BackbonePage() {
             )}
           </div>
         </div>
+
+        <div className={styles.panel} style={{ marginTop: 16 }}>
+          <h2>Shared service truck setup</h2>
+          <div style={{ padding: 16, display: "grid", gap: 12 }}>
+            <p className={styles.muted}>
+              The current stock ledger is under a technician’s name. Select the record that represents the shared service truck after checking its physical quantities. This links the existing balance; it does not move stock.
+            </p>
+            <label className={styles.field}>
+              Truck stock record
+              <select value={truckHolder} onChange={(e) => setTruckHolder(e.target.value)}>
+                <option value="">Select a stock record</option>
+                {(truckConfig?.holders || []).map((h) => (
+                  <option key={h.user_id} value={h.user_id}>
+                    {techName.get(h.user_id) || h.user_id} · {h.items} stocked items
+                  </option>
+                ))}
+              </select>
+            </label>
+            {truckConfig?.holder_user_id && <p className={styles.muted}>Currently linked: {techName.get(truckConfig.holder_user_id) || truckConfig.holder_user_id}</p>}
+            <div><button className={styles.btnPrimary} onClick={() => void saveTruckSource()} disabled={busy || !truckHolder}>Save truck link</button></div>
+          </div>
+        </div>
+
+        {truckUsage && (
+          <div className={styles.panel} style={{ marginTop: 16 }}>
+            <h2>Truck materials — {truckUsage.job.title} <button className={styles.btn} onClick={() => setTruckUsage(null)}>Close</button></h2>
+            <div style={{ padding: 16 }}>
+              {truckUsage.report.used.length === 0 ? <p className={styles.muted}>No truck materials recorded on this job.</p> :
+                truckUsage.report.used.map((entry) => <div key={entry.id}>{entry.qty} {entry.unit} {entry.name} · {new Date(entry.created_at).toLocaleString()}</div>)}
+            </div>
+          </div>
+        )}
 
         {photos && (
           <div className={styles.panel} style={{ marginTop: 16 }}>
@@ -314,3 +378,4 @@ export default function BackbonePage() {
     </main>
   );
 }
+
