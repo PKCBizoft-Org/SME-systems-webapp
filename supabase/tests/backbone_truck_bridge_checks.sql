@@ -11,10 +11,30 @@ begin
   if data->>'holder_user_id' <> '00000000-0000-0000-0000-000000000011' then
     raise exception 'Admin configuration failed'; end if;
 
+  begin
+    perform public.set_backbone_truck_item_approval('00000000-0000-0000-0000-000000000001',
+      '00000000-0000-0000-0000-000000000203',true);
+    raise exception 'ONU was approved as consumable';
+  exception when others then
+    if sqlerrm='ONU was approved as consumable' then raise; end if;
+  end;
+
   perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000012',true);
   data:=public.backbone_truck_materials(job);
-  if (data->>'configured')::boolean is not true or (data->'items'->0->>'available')::numeric<>20 then
-    raise exception 'Rotating technician cannot see shared truck'; end if;
+  if (data->>'configured')::boolean is not true or jsonb_array_length(data->'items')<>0 then
+    raise exception 'Unapproved items were shown to technician'; end if;
+  begin
+    perform public.record_backbone_truck_use(job,v_item,3,req);
+    raise exception 'Unapproved item was consumed';
+  exception when others then
+    if sqlerrm='Unapproved item was consumed' then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000010',true);
+  perform public.set_backbone_truck_item_approval('00000000-0000-0000-0000-000000000001',v_item,true);
+  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000012',true);
+  data:=public.backbone_truck_materials(job);
+  if (data->'items'->0->>'available')::numeric<>20 or jsonb_array_length(data->'items')<>1 then
+    raise exception 'Rotating technician cannot see approved truck material'; end if;
   perform public.record_backbone_truck_use(job,v_item,3,req);
   perform public.record_backbone_truck_use(job,v_item,3,req);
   select quantity into qty from public.truck_stock where item_id=v_item;
