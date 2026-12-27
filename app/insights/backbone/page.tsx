@@ -25,7 +25,11 @@ type Job = {
   completed_at: string | null;
 };
 type Tech = { user_id: string; name: string };
-type TruckConfig = { holder_user_id: string | null; holders: { user_id: string; items: number }[] };
+type TruckConfig = {
+  holder_user_id: string | null;
+  holders: { user_id: string; items: number }[];
+  items: { item_id: string; name: string; unit: string; category: string; available: number; approved: boolean }[];
+};
 type TruckUsage = { configured: boolean; used: { id: string; name: string; unit: string; qty: number; created_at: string }[] };
 
 const STATUS_LABEL: Record<Job["status"], string> = {
@@ -150,6 +154,21 @@ export default function BackbonePage() {
     setBusy(false);
     if (rpcError) return setError(friendlyError(rpcError));
     setNotice("Service truck stock record linked. Technicians can now record backbone materials from it.");
+    void load();
+  }
+
+  async function setTruckItemApproval(item: TruckConfig["items"][number]) {
+    if (!tenantId) return;
+    if (!item.approved && !await appConfirm(`Approve “${item.name}” for consumption on backbone jobs? Check that it is an expendable material physically on Service Truck 01.`, {
+      title: "Approve truck material?", yes: "Approve material", no: "Cancel",
+    })) return;
+    setBusy(true);
+    const { error: rpcError } = await supabase.rpc("set_backbone_truck_item_approval", {
+      p_tenant: tenantId, p_item: item.item_id, p_approved: !item.approved,
+    });
+    setBusy(false);
+    if (rpcError) return setError(friendlyError(rpcError));
+    setNotice(item.approved ? "Material removed from backbone choices." : "Material approved for backbone use.");
     void load();
   }
 
@@ -342,6 +361,21 @@ export default function BackbonePage() {
             </label>
             {truckConfig?.holder_user_id && <p className={styles.muted}>Currently linked: {techName.get(truckConfig.holder_user_id) || truckConfig.holder_user_id}</p>}
             <div><button className={styles.btnPrimary} onClick={() => void saveTruckSource()} disabled={busy || !truckHolder}>Save truck link</button></div>
+            {truckConfig?.holder_user_id && (
+              <>
+                <h3>Approve expendable materials</h3>
+                <p className={styles.muted}>Only approved items appear in the technician’s backbone job. Keep ONUs, reusable tools and equipment out of this list even if they appear in truck stock.</p>
+                {truckConfig.items.map((item) => (
+                  <div key={item.item_id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                    <span>{item.name} · {item.available} {item.unit} · {item.category}</span>
+                    <button className={styles.btn} disabled={busy || !["accessory", "cable", "connector"].includes(item.category)}
+                      onClick={() => void setTruckItemApproval(item)}>
+                      {item.approved ? "Remove approval" : "Approve"}
+                    </button>
+                  </div>
+                ))}
+              </>
+            )}
           </div>
         </div>
 
