@@ -146,4 +146,3 @@ begin
     values(p_request,j.tenant_id,holder,p_item,-p_qty,'use',p_job,auth.uid());
   return p_request;
 end $$;
-
