@@ -207,22 +207,25 @@ export async function sendWithdrawalEmail(
   })
 }
 
+// Billing reminder emails (PKC flow, 2026-12-27): new bill, 3 days before, due day, daily until the last grace day,
+// last grace day, suspension, daily while suspended, termination. due5 / late1 / late7 are no longer picked
+// (pending_billing_reminders is retired) but stay here so an old row still renders.
 const REMINDERS: Record<string, { badge: string; color: string; title: string; tone: 'good' | 'warn' | 'bad'; note: string }> = {
+  bill_new: { badge: 'NEW BILL', color: '#38bdf8', title: 'Your new bill is ready', tone: 'good', note: 'You may pay anytime before the due date in the app under <strong>Plan &amp; Bills</strong>. Thank you for staying connected with us.' },
+  due_soon: { badge: 'DUE IN 3 DAYS', color: '#fbbf24', title: 'Your bill is due in 3 days', tone: 'warn', note: 'This is a friendly reminder that your bill is due soon. Please settle it in the app under <strong>Plan &amp; Bills</strong> to avoid any interruption to your service.' },
+  due0: { badge: 'DUE TODAY', color: '#fbbf24', title: 'Your bill is due today', tone: 'warn', note: 'Your bill is due today. Please settle it in the app under <strong>Plan &amp; Bills</strong>. If you have already paid, kindly disregard this message.' },
+  overdue_daily: { badge: 'OVERDUE', color: '#fb7185', title: 'Your bill is overdue - please pay to avoid suspension', tone: 'bad', note: 'Your bill is now past its due date. Please settle it in the app under <strong>Plan &amp; Bills</strong> before the end of the grace period to avoid temporary suspension of your service. If you have already paid, kindly disregard this message.' },
+  grace_last: { badge: 'LAST DAY', color: '#fb7185', title: 'Today is the last day to pay before suspension', tone: 'bad', note: 'Today is the last day of your grace period. To keep your internet connected, please settle your bill today in the app under <strong>Plan &amp; Bills</strong>.' },
+  disconnect: { badge: 'TEMPORARILY DISCONNECTED', color: '#fb7185', title: 'Your internet is temporarily disconnected', tone: 'bad', note: 'Your internet service has been temporarily disconnected due to an unpaid bill. Please settle it in the app under <strong>Plan &amp; Bills</strong> and your service will be reconnected once your payment is approved. If you have already paid, please contact us.' },
+  suspended_daily: { badge: 'SERVICE SUSPENDED', color: '#fb7185', title: 'Your service is still suspended - please pay to avoid termination', tone: 'bad', note: 'Your internet service remains temporarily disconnected due to an unpaid bill. Please settle it in the app under <strong>Plan &amp; Bills</strong> to reconnect. If the bill stays unpaid, your account will be terminated and the equipment (modem/router) will be retrieved.' },
+  terminated: { badge: 'TERMINATED', color: '#fb7185', title: 'Your service has been terminated', tone: 'bad', note: 'Your account has been terminated because the bill remained unpaid after the suspension period. Please contact us to settle your balance or to restore your service.' },
   due5: { badge: 'DUE SOON', color: '#fbbf24', title: 'Your bill is due in 5 days', tone: 'warn', note: 'Pay in the app under <strong>Plan &amp; Bills</strong> to avoid any interruption.' },
-  due_soon: { badge: 'DUE IN 3 DAYS', color: '#fbbf24', title: 'Your bill is due in 3 days', tone: 'warn', note: 'Pay in the app under <strong>Plan &amp; Bills</strong> to avoid any interruption.' },
-  due0: { badge: 'DUE TODAY', color: '#fbbf24', title: 'Your bill is due today', tone: 'warn', note: 'Please pay today in the app under <strong>Plan &amp; Bills</strong>.' },
-  overdue_daily: { badge: 'PAYMENT REMINDER', color: '#fb7185', title: 'Your bill is overdue — please pay to avoid suspension', tone: 'bad', note: 'Your bill is past its due date. Please pay in the app under <strong>Plan &amp; Bills</strong> before suspension day to keep your connection active.' },
   late1: { badge: 'OVERDUE', color: '#fb7185', title: 'Your bill is overdue', tone: 'bad', note: 'Your bill was due yesterday. Please pay as soon as you can in the app under <strong>Plan &amp; Bills</strong>.' },
-  // Same alerts as the billing texts, so email covers them when SMS credits run out.
-  bill_new: { badge: 'NEW BILL', color: '#38bdf8', title: 'Your new bill is ready', tone: 'good', note: 'You can pay in the app under <strong>Plan &amp; Bills</strong> any time before the due date.' },
-  grace_last: { badge: 'LAST DAY', color: '#fb7185', title: 'Today is the last day to pay before suspension', tone: 'bad', note: 'Please pay today in the app under <strong>Plan &amp; Bills</strong> to keep your service connected.' },
-  disconnect: { badge: 'SUSPENDED', color: '#fb7185', title: 'Your service is suspended for non-payment', tone: 'bad', note: 'Your bill is still unpaid after the grace period. Pay in the app under <strong>Plan &amp; Bills</strong>, or contact us if you already paid, to reconnect your service.' },
-  terminated: { badge: 'TERMINATED', color: '#fb7185', title: 'Your service has been terminated', tone: 'bad', note: 'Your bill remained unpaid 10 days after suspension. Please contact PKC NetLink to restore your service.' },
   late7: { badge: 'FINAL NOTICE', color: '#fb7185', title: 'Your bill is 7 days overdue', tone: 'bad', note: 'Your account may be disconnected if this stays unpaid. Please pay now in the app under <strong>Plan &amp; Bills</strong>, or contact us if you already did.' },
 }
 
 export async function sendReminderEmail(to: string, kind: string, d: { name?: string | null; amount: unknown; due: string | null; ref?: string | null }) {
-  const cfg = kind.startsWith('overdue_daily_') ? REMINDERS.overdue_daily : REMINDERS[kind]
+  const cfg = REMINDERS[kind.replace(/_\d{4}-\d{2}-\d{2}$/, '')]
   if (!cfg) return
   const first = (d.name || 'there').split(' ')[0]
   const dueText = d.due ? new Date(`${d.due}T00:00:00`).toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' }) : '-'
