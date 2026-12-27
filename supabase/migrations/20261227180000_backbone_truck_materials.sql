@@ -151,4 +151,3 @@ begin
   perform public.push_tenant_admins(j.tenant_id,'Backbone job done',
     format('%s finished: %s',coalesce(nullif(public.team_person_name(auth.uid()),''),'A technician'),j.title));
 end $$;
-
