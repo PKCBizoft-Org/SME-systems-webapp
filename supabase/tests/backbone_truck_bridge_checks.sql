@@ -94,4 +94,3 @@ begin
   end;
   raise notice 'Backbone truck bridge checks passed';
 end $$;
-
