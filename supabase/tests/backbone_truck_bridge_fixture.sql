@@ -26,7 +26,7 @@ returns text language sql stable as $$ select 'Test technician'::text $$;
 create function public.push_tenant_admins(p_tenant uuid,p_title text,p_body text)
 returns void language plpgsql as $$ begin null; end $$;
 create table public.inventory_items(
-  id uuid primary key, tenant_id uuid not null, name text not null, unit text not null,
+  id uuid primary key, tenant_id uuid not null, name text not null, unit text not null, category text not null,
   is_active boolean not null default true
 );
 create table public.truck_stock(
@@ -48,9 +48,12 @@ insert into public.backbone_jobs values
  ('00000000-0000-0000-0000-000000000101','00000000-0000-0000-0000-000000000001',
   '00000000-0000-0000-0000-000000000012','in_progress');
 insert into public.inventory_items values
- ('00000000-0000-0000-0000-000000000201','00000000-0000-0000-0000-000000000001','Test cable','m',true),
- ('00000000-0000-0000-0000-000000000202','00000000-0000-0000-0000-000000000002','Other cable','m',true);
+ ('00000000-0000-0000-0000-000000000201','00000000-0000-0000-0000-000000000001','Test cable','m','cable',true),
+ ('00000000-0000-0000-0000-000000000202','00000000-0000-0000-0000-000000000002','Other cable','m','cable',true),
+ ('00000000-0000-0000-0000-000000000203','00000000-0000-0000-0000-000000000001','Test ONU','pc','router_onu',true);
 insert into public.truck_stock(tenant_id,user_id,item_id,quantity) values
  ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000011',
-  '00000000-0000-0000-0000-000000000201',20);
+  '00000000-0000-0000-0000-000000000201',20),
+ ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000011',
+  '00000000-0000-0000-0000-000000000203',1);
 
