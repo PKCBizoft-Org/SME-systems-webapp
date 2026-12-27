@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
     const tech = String(claimed.technician || 'A technician').trim()
     const job = claimed.job_type === 'installation' ? 'installation' : 'repair'
     const call = claimed.technician_phone ? ` Contact: ${claimed.technician_phone}.` : ''
-    const message = `PKC BIZOFT: Hi${first ? ` ${first}` : ''}, ${tech} accepted your ${job} request and will visit you soon.${call}`
+    const message = `Hi${first ? ` ${first}` : ''}, ${tech} accepted your ${job} request and will visit you soon.${call}`
 
     await sendSms(client.mobile_number, message)
     return NextResponse.json({ ok: true, sent: true })
