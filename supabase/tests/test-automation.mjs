@@ -18,6 +18,14 @@ const one = async (sql, params) => (await q(sql, params))[0]
 const as = (user, sql, params) => asUser(db, user, () => db.query(sql, params))
 const pushes = async () => (await q(`select body from net.sent order by id`)).map((r) => r.body)
 const run = async () => (await one(`select public.run_billing_automation() r`)).r
+// Sample bills are dated from today (for example 25 days back), so near the end of a month their period can
+// start in this month and the billing run then counts this month as already billed. Tests that expect this
+// month's bill shift those samples back one month first (each keeps its own dates, so periods stay unique).
+const moveSampleBillsOutOfThisMonth = (client) => db.query(`update public.billing
+  set billing_period_start = (billing_period_start - interval '1 month')::date,
+      billing_period_end = (billing_period_end - interval '1 month')::date
+  where client_id = $1 and coalesce(bill_type, 'Monthly') = 'Monthly' and bill_id !~ '^SAM-[0-9]+$'
+    and billing_period_start >= date_trunc('month', current_date)`, [client])
 const verify = async (sub) => (await one(`select public.verify_payment_submission_as($1, $2) r`, [sub, ID.acc])).r
 
 // c3 also has a service record on the 750 plan so a plan change can be applied to it.
@@ -259,6 +267,7 @@ await t('finishing an installation sets the billing day from the install date', 
 await t('an account that is not Active is never billed', async () => {
   await db.query(`delete from public.billing where client_id = $1 and bill_id ~ '^SAM-[0-9]+$'`, [ID.c1])
   await db.query(`update public.clients set account_status = 'Inactive', billing_day = 1 where id = $1`, [ID.c1])
+  await moveSampleBillsOutOfThisMonth(ID.c1)
   await run()
   eq((await q(`select 1 from public.billing where client_id = $1 and bill_id ~ '^SAM-[0-9]+$'`, [ID.c1])).length, 0, 'inactive: no bill')
   await db.query(`update public.clients set account_status = 'Active' where id = $1`, [ID.c1])
@@ -341,6 +350,7 @@ await t('a pending payment holds off disconnection only for 3 days after the dis
 await t('taking a plan off sale does not stop billing the customers already on it', async () => {
   await db.query(`delete from public.billing where client_id = $1 and bill_id ~ '^SAM-[0-9]+$'`, [ID.c1])
   await db.query(`update public.clients set billing_day = 1 where id = $1`, [ID.c1])
+  await moveSampleBillsOutOfThisMonth(ID.c1)
   await db.query(`update public.internet_plans set active = false where plan_name = 'G1_P750' and tenant_id = $1`, [ID.tenant])
   try {
     await run()

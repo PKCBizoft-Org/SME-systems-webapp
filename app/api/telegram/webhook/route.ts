@@ -67,11 +67,23 @@ export async function POST(request: NextRequest) {
             ? `✅ Marked RECEIVED — ${res.customer} (ref ${res.reference || '—'}). Accounting can verify it now.`
             : `❌ Marked NOT FOUND — ${res.customer}. Accounting will reject it.`
           : `⚠️ Could not match that to a waiting payment check. Reply directly to the payment message, or include its code (e.g. ${code || 'Vxxxx'}).`
-      await fetch(`https://api.telegram.org/bot${conf.bot_token}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chat_id: conf.chat_id, text: ack, reply_to_message_id: msg.message_id }),
-      })
+      // Telegram sometimes drops a send; one retry, and if the reply-to is refused, send it plainly.
+      const send = (withReply: boolean) =>
+        fetch(`https://api.telegram.org/bot${conf.bot_token}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(
+            withReply
+              ? { chat_id: conf.chat_id, text: ack, reply_to_message_id: msg.message_id, allow_sending_without_reply: true }
+              : { chat_id: conf.chat_id, text: ack },
+          ),
+          signal: AbortSignal.timeout(8000),
+        })
+          .then((r) => r.ok)
+          .catch(() => false)
+      if (!(await send(true)) && !(await send(true)) && !(await send(false))) {
+        console.error('telegram ack not delivered', { verdict, found: !!res?.found })
+      }
     }
   } catch {
     // An ack failure never matters; the verdict is already saved.

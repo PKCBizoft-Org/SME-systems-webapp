@@ -50,20 +50,23 @@ export default function StaffPayPage() {
   const [hDay, setHDay] = useState("");
   const [hName, setHName] = useState("");
   const [hKind, setHKind] = useState("regular");
+  const [workStart, setWorkStart] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!tenantId) return;
     setLoading(true);
     setError(null);
     try {
-      const [list, s, h] = await Promise.all([
+      const [list, s, h, t] = await Promise.all([
         hrRpc<StaffRow[]>("hr_staff_list", { p_tenant: tenantId }),
         hrRpc<Settings>("hr_get_settings", { p_tenant: tenantId }),
         hrSupabase.from("hr_holidays").select("day, name, kind").eq("tenant_id", tenantId).order("day"),
+        hrSupabase.from("tenants").select("work_start").eq("id", tenantId).maybeSingle(),
       ]);
       setStaff(list || []);
       setSettings(s);
       setHolidays((h.data || []) as Holiday[]);
+      setWorkStart(String((t.data as { work_start?: string } | null)?.work_start || "08:00").slice(0, 5));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load.");
     } finally {
@@ -265,6 +268,10 @@ export default function StaffPayPage() {
               ))}
             </p>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(220px,1fr))", gap: 12 }}>
+              <label>Work starts (lates count from this)
+                <input type="time" className={styles.noteBox} disabled value={workStart || "08:00"} readOnly />
+                <small>Change it on <Link href="/accounting/attendance">Attendance</Link>, with the office location.</small>
+              </label>
               <label>Work ends
                 <input type="time" className={styles.noteBox} disabled={!isAdmin} value={settings.work_end.slice(0, 5)} onChange={(e) => set("work_end", e.target.value)} />
               </label>
