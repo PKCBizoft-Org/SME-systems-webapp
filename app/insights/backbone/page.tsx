@@ -26,11 +26,13 @@ type Job = {
 };
 type Tech = { user_id: string; name: string };
 type TruckConfig = {
-  holder_user_id: string | null;
   holders: { user_id: string; items: number }[];
   items: { item_id: string; name: string; unit: string; category: string; available: number; approved: boolean }[];
 };
-type TruckUsage = { configured: boolean; used: { id: string; name: string; unit: string; qty: number; created_at: string }[] };
+type TruckUsage = {
+  sources: { holder_user_id: string; name: string }[];
+  used: { id: string; name: string; unit: string; qty: number; source_name: string; created_at: string }[];
+};
 
 const STATUS_LABEL: Record<Job["status"], string> = {
   open: "Open",
@@ -57,7 +59,6 @@ export default function BackbonePage() {
   const [notice, setNotice] = useState("");
   const [photos, setPhotos] = useState<{ job: Job; before?: string; after?: string } | null>(null);
   const [truckConfig, setTruckConfig] = useState<TruckConfig | null>(null);
-  const [truckHolder, setTruckHolder] = useState("");
   const [truckUsage, setTruckUsage] = useState<{ job: Job; report: TruckUsage } | null>(null);
 
   const load = useCallback(async () => {
@@ -81,7 +82,6 @@ export default function BackbonePage() {
       if (!configError) {
         const value = config as TruckConfig;
         setTruckConfig(value);
-        setTruckHolder(value.holder_user_id || "");
       }
     }
   }, []);
@@ -145,21 +145,9 @@ export default function BackbonePage() {
     setTruckUsage({ job, report: data as TruckUsage });
   }
 
-  async function saveTruckSource() {
-    if (!tenantId || !truckHolder) return;
-    setBusy(true);
-    const { error: rpcError } = await supabase.rpc("configure_backbone_truck_source", {
-      p_tenant: tenantId, p_holder: truckHolder,
-    });
-    setBusy(false);
-    if (rpcError) return setError(friendlyError(rpcError));
-    setNotice("Service truck stock record linked. Technicians can now record backbone materials from it.");
-    void load();
-  }
-
   async function setTruckItemApproval(item: TruckConfig["items"][number]) {
     if (!tenantId) return;
-    if (!item.approved && !await appConfirm(`Approve “${item.name}” for consumption on backbone jobs? Check that it is an expendable material physically on Service Truck 01.`, {
+    if (!item.approved && !await appConfirm(`Approve “${item.name}” for consumption on backbone jobs? Check that it is an expendable material, not a reusable tool or customer device.`, {
       title: "Approve truck material?", yes: "Approve material", no: "Cancel",
     })) return;
     setBusy(true);
@@ -170,6 +158,20 @@ export default function BackbonePage() {
     if (rpcError) return setError(friendlyError(rpcError));
     setNotice(item.approved ? "Material removed from backbone choices." : "Material approved for backbone use.");
     void load();
+  }
+
+  async function setJobTruckAccess(job: Job, holder: string, allowed: boolean) {
+    if (allowed && !await appConfirm(`Allow the lead on “${job.title}” to use stock recorded on ${techName.get(holder) || "this technician"}’s truck?`, {
+      title: "Allow truck for this job?", yes: "Allow truck", no: "Cancel",
+    })) return;
+    setBusy(true);
+    const { error: rpcError } = await supabase.rpc("set_backbone_job_truck_access", {
+      p_job: job.id, p_holder: holder, p_allowed: allowed,
+    });
+    setBusy(false);
+    if (rpcError) return setError(friendlyError(rpcError));
+    setNotice(allowed ? "Truck authorized for this job." : "Truck access removed from this job.");
+    void showTruckUsage(job);
   }
 
   if (!access.authorized) return null;
@@ -343,48 +345,48 @@ export default function BackbonePage() {
         </div>
 
         <div className={styles.panel} style={{ marginTop: 16 }}>
-          <h2>Shared service truck setup</h2>
+          <h2>Truck materials approved for backbone jobs</h2>
           <div style={{ padding: 16, display: "grid", gap: 12 }}>
             <p className={styles.muted}>
-              The current stock ledger is under a technician’s name. Select the record that represents the shared service truck after checking its physical quantities. This links the existing balance; it does not move stock.
+              Each technician’s stock record represents their own truck. Approve only expendable items; the technician assigned to a job can use their own truck. Allow access to another truck from that job’s Truck materials panel.
             </p>
-            <label className={styles.field}>
-              Truck stock record
-              <select value={truckHolder} onChange={(e) => setTruckHolder(e.target.value)}>
-                <option value="">Select a stock record</option>
-                {(truckConfig?.holders || []).map((h) => (
-                  <option key={h.user_id} value={h.user_id}>
-                    {techName.get(h.user_id) || h.user_id} · {h.items} stocked items
-                  </option>
-                ))}
-              </select>
-            </label>
-            {truckConfig?.holder_user_id && <p className={styles.muted}>Currently linked: {techName.get(truckConfig.holder_user_id) || truckConfig.holder_user_id}</p>}
-            <div><button className={styles.btnPrimary} onClick={() => void saveTruckSource()} disabled={busy || !truckHolder}>Save truck link</button></div>
-            {truckConfig?.holder_user_id && (
-              <>
-                <h3>Approve expendable materials</h3>
-                <p className={styles.muted}>Only approved items appear in the technician’s backbone job. Keep ONUs, reusable tools and equipment out of this list even if they appear in truck stock.</p>
-                {truckConfig.items.map((item) => (
-                  <div key={item.item_id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                    <span>{item.name} · {item.available} {item.unit} · {item.category}</span>
-                    <button className={styles.btn} disabled={busy || !["accessory", "cable", "connector"].includes(item.category)}
-                      onClick={() => void setTruckItemApproval(item)}>
-                      {item.approved ? "Remove approval" : "Approve"}
-                    </button>
-                  </div>
-                ))}
-              </>
-            )}
+            <p className={styles.muted}>Recorded trucks: {(truckConfig?.holders || []).map((holder) => `${techName.get(holder.user_id) || holder.user_id} (${holder.items} items)`).join(", ") || "None"}. Quantities below are combined across trucks; each job uses its selected truck’s balance.</p>
+            <p className={styles.muted}>Keep ONUs, reusable tools and equipment unapproved. The portable power station is currently classified as an accessory, so do not approve it as a consumable.</p>
+            {(truckConfig?.items || []).map((item) => (
+              <div key={item.item_id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                <span>{item.name} · {item.available} {item.unit} across trucks · {item.category}</span>
+                <button className={styles.btn} disabled={busy || !["accessory", "cable", "connector"].includes(item.category)}
+                  onClick={() => void setTruckItemApproval(item)}>
+                  {item.approved ? "Remove approval" : "Approve"}
+                </button>
+              </div>
+            ))}
           </div>
         </div>
 
         {truckUsage && (
           <div className={styles.panel} style={{ marginTop: 16 }}>
             <h2>Truck materials — {truckUsage.job.title} <button className={styles.btn} onClick={() => setTruckUsage(null)}>Close</button></h2>
-            <div style={{ padding: 16 }}>
+            <div style={{ padding: 16, display: "grid", gap: 8 }}>
+              {truckUsage.job.status !== "done" && truckUsage.job.status !== "cancelled" && (
+                <>
+                  <p className={styles.muted}>The assigned technician may use their own truck automatically. Allow another truck only if it will actually supply this job.</p>
+                  {(truckConfig?.holders || []).map((holder) => {
+                    const own = holder.user_id === truckUsage.job.technician_user_id;
+                    const allowed = truckUsage.report.sources.some((source) => source.holder_user_id === holder.user_id);
+                    return <div key={holder.user_id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                      <span>{techName.get(holder.user_id) || holder.user_id}’s truck</span>
+                      {own ? <span className={styles.muted}>Assigned technician’s truck</span> :
+                        <button className={styles.btn} disabled={busy || (!allowed && holder.items === 0)} onClick={() => void setJobTruckAccess(truckUsage.job, holder.user_id, !allowed)}>
+                          {allowed ? "Remove access" : "Allow on this job"}
+                        </button>}
+                    </div>;
+                  })}
+                </>
+              )}
+              <h3>Recorded use</h3>
               {truckUsage.report.used.length === 0 ? <p className={styles.muted}>No truck materials recorded on this job.</p> :
-                truckUsage.report.used.map((entry) => <div key={entry.id}>{entry.qty} {entry.unit} {entry.name} · {new Date(entry.created_at).toLocaleString()}</div>)}
+                truckUsage.report.used.map((entry) => <div key={entry.id}>{entry.qty} {entry.unit} {entry.name} · {entry.source_name}’s truck · {new Date(entry.created_at).toLocaleString()}</div>)}
             </div>
           </div>
         )}
