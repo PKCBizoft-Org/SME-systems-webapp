@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { adminClient } from '@/lib/serverSecurity'
 import { smtpConfigured } from '@/lib/mailer'
 import { findUserByEmail, issueSignupCode } from '@/lib/signupCodes'
+import { LEAKED_PASSWORD_MESSAGE, isLeakedPassword } from '@/lib/pwnedPassword'
 
 // Only these profile fields are accepted from the app.
 const META_KEYS = [
@@ -35,6 +36,30 @@ export async function POST(request: NextRequest) {
   }
   if (password.length < 8) {
     return NextResponse.json({ error: 'Your password must be at least 8 characters.' }, { status: 400 })
+  }
+  if (await isLeakedPassword(password)) {
+    return NextResponse.json({ error: LEAKED_PASSWORD_MESSAGE, leaked: true }, { status: 400 })
+  }
+
+  // First step of the sign-up: only the email and password. Someone who started before but never
+  // entered the code (it came late, or not at all) gets a new one here, not "already registered".
+  if (body.email_only === true) {
+    const existing = await findUserByEmail(admin, email)
+    if (existing?.email_confirmed_at) {
+      return NextResponse.json({ error: 'This email already has an account. Please sign in instead.' }, { status: 409 })
+    }
+    const user_metadata = {
+      registration_pending: true,
+      ...(typeof body.business === 'string' ? { business: body.business.trim() } : {}),
+      ...(typeof body.referral_code === 'string' ? { referral_code: body.referral_code.trim().toUpperCase() } : {}),
+    }
+    const { data, error } = existing
+      ? await admin.auth.admin.updateUserById(existing.id, { password, user_metadata })
+      : await admin.auth.admin.createUser({ email, password, email_confirm: false, user_metadata })
+    if (error || !data.user) return NextResponse.json({ error: error?.message || 'Could not start registration.' }, { status: 400 })
+    const issued = await issueSignupCode(admin, data.user.id, email)
+    if (!issued.ok) return NextResponse.json({ error: issued.error }, { status: issued.status })
+    return NextResponse.json({ ok: true, email })
   }
 
   const metadata: Record<string, unknown> = {}

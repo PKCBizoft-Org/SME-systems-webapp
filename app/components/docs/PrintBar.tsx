@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import styles from './doc.module.css'
+import { appAlert } from '@/app/components/AppDialog';
 
 // Messenger / Facebook / Instagram and other in-app browsers ignore window.print().
 function inAppBrowser(ua: string) {
@@ -27,7 +28,7 @@ export function PrintBar({ title }: { title: string }) {
       if (navigator.share) await navigator.share({ title, url: window.location.href })
       else {
         await navigator.clipboard.writeText(window.location.href)
-        alert('Link copied.')
+        await appAlert('Paste it into a message to share this document.', { title: 'Link copied' })
       }
     } catch {
       /* cancelled */

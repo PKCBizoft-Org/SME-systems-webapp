@@ -11,6 +11,7 @@
 // Secret needed (Supabase dashboard > Edge Functions > Secrets):
 //   FCM_SERVICE_ACCOUNT = the full contents of the Firebase service-account JSON
 import { createClient } from "npm:@supabase/supabase-js@2";
+import webpush from "npm:web-push@3.6.7";
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
@@ -79,8 +80,11 @@ Deno.serve(async (req) => {
   const { user_id, title, body, kind, request_id } = await req.json();
   if (!user_id || !title) return new Response("Bad request", { status: 400 });
 
+  // Web push (browsers) rides the same call, in parallel with the phone push below.
+  const webSent = await sendWebPush(user_id, title, body ?? "", kind, request_id);
+
   const { data: tokens } = await admin.from("push_tokens").select("token, app_version").eq("user_id", user_id);
-  if (!tokens?.length) return Response.json({ sent: 0 });
+  if (!tokens?.length) return Response.json({ sent: 0, webSent });
 
   const bearer = await accessToken(account);
   let sent = 0;
@@ -117,5 +121,50 @@ Deno.serve(async (req) => {
     }
   }
 
-  return Response.json({ sent });
+  return Response.json({ sent, webSent });
 });
+
+// Delivers Web Push to every browser the user enabled notifications on. Dead
+// subscriptions (expired / permission revoked) are pruned on 404/410. Never
+// throws: a web-push failure must not stop the phone (FCM) push.
+async function sendWebPush(
+  userId: string,
+  title: string,
+  body: string,
+  kind?: string,
+  requestId?: string,
+): Promise<number> {
+  try {
+    const pub = Deno.env.get("VAPID_PUBLIC_KEY");
+    const priv = Deno.env.get("VAPID_PRIVATE_KEY");
+    if (!pub || !priv) return 0;
+    const { data: subs } = await admin
+      .from("web_push_subscriptions")
+      .select("id, endpoint, p256dh, auth, surface")
+      .eq("user_id", userId);
+    if (!subs?.length) return 0;
+
+    webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT") || "https://bizoftph.com", pub, priv);
+    let n = 0;
+    for (const s of subs) {
+      const url =
+        kind === "chat" && requestId
+          ? `/chat?request=${requestId}`
+          : s.surface === "app"
+            ? "/app"
+            : "/";
+      const payload = JSON.stringify({ title, body, url, tag: kind === "chat" && requestId ? `chat-${requestId}` : undefined });
+      try {
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload);
+        n += 1;
+        await admin.from("web_push_subscriptions").update({ last_seen: new Date().toISOString() }).eq("id", s.id);
+      } catch (e) {
+        const code = (e as { statusCode?: number })?.statusCode;
+        if (code === 404 || code === 410) await admin.from("web_push_subscriptions").delete().eq("id", s.id);
+      }
+    }
+    return n;
+  } catch {
+    return 0;
+  }
+}

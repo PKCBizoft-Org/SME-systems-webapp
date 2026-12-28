@@ -3,7 +3,9 @@ import { applyMigrations } from './migrate.mjs'
 import { ID, seed, addBill } from './seed.mjs'
 import { t, rejects, eq, ok, section, summary } from './kit.mjs'
 
-const MIGRATIONS = (process.env.MIGRATIONS || '20261009220000_bill_payments.sql,20261010110000_cancel_bill_payment.sql,20261025090000_pay_all_bills_one_receipt.sql,20261025140000_payment_group_server_only.sql').split(',')
+// Always its own list: the runner's shared MIGRATIONS lacks the pay-all changes and already
+// creates the staff push trigger, which this suite stands in for below.
+const MIGRATIONS = (process.env.PAY_ALL_MIGRATIONS || '20261009220000_bill_payments.sql,20261010110000_cancel_bill_payment.sql,20261025090000_pay_all_bills_one_receipt.sql,20261025140000_payment_group_server_only.sql').split(',')
 
 const { db, failures } = await createDb()
 if (failures.length > 1) console.log('replica load warnings:', failures.length)

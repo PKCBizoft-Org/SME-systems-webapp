@@ -6,6 +6,7 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import { useInsightsAccess } from "../useInsightsAccess";
 import styles from "../../accounting/reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Group = {
   message: string;
@@ -33,7 +34,7 @@ export default function ErrorsPage() {
     setLoading(true);
     setError("");
     const { data, error: rpcError } = await supabase.rpc("list_app_errors", { p_days: days });
-    if (rpcError) setError(rpcError.message);
+    if (rpcError) setError(friendlyError(rpcError));
     else setReport(data as Report);
     setLoading(false);
   }, [days]);

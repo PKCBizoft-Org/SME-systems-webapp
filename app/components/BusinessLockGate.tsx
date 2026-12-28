@@ -85,7 +85,7 @@ export function BusinessLockGate() {
             type="button"
             onClick={async () => {
               clearBusinessName();
-              await supabase.auth.signOut();
+              await supabase.auth.signOut({ scope: "local" });
               router.push("/");
             }}
           >

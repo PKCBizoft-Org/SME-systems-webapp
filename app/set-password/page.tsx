@@ -1,11 +1,13 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { LEAKED_PASSWORD_MESSAGE, isLeakedPassword } from '@/lib/pwnedPassword'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabaseClient'
 import { homeForUser } from '@/lib/homeForRole'
 import { PkcLoader } from '../components/PkcLoader'
 import s from '../login/login.module.css'
+import { friendlyError } from '@/lib/friendlyError';
 
 /* eslint-disable @next/next/no-html-link-for-pages */
 /* Same dark, clean card as the login page. Password logic unchanged. */
@@ -104,6 +106,12 @@ export default function SetPasswordPage() {
 
     setSaving(true)
 
+    if (await isLeakedPassword(password)) {
+      setSaving(false)
+      setError(LEAKED_PASSWORD_MESSAGE)
+      return
+    }
+
     const { error: updateError } = await supabase.auth.updateUser({
       password,
     })
@@ -111,7 +119,7 @@ export default function SetPasswordPage() {
     setSaving(false)
 
     if (updateError) {
-      setError(updateError.message)
+      setError(friendlyError(updateError))
       return
     }
 
@@ -193,8 +201,8 @@ export default function SetPasswordPage() {
       </main>
       <footer className={s.footer}>
         <span>© 2026 PKC BIZOFT</span>
-        <a href="/terms">Terms</a>
-        <a href="/privacy">Privacy</a>
+        <a href="/business-terms">Terms</a>
+        <a href="/business-privacy">Privacy</a>
         <a href="/cookies">Cookies</a>
       </footer>
     </div>

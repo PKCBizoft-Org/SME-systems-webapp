@@ -32,10 +32,10 @@ await applyMigrations(db, [
   '20261212110000_plan_followups.sql',
   '20261211210000_stockman_role.sql',
   '20261130230000_attendance.sql',
-  '20261214090000_hr_setup.sql',
-  '20261214100000_hr_advances.sql',
-  '20261214110000_hr_tools.sql',
-  '20261214120000_hr_payroll.sql',
+  '20261228100000_hr_setup.sql',
+  '20261228110000_hr_advances.sql',
+  '20261228120000_hr_tools.sql',
+  '20261228130000_hr_payroll.sql',
 ])
 await seed(db)
 

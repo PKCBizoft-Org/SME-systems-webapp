@@ -8,6 +8,7 @@ import { StaffHeader } from "../components/StaffHeader";
 import { PkcLoader } from "../components/PkcLoader";
 import { notifyBadgesChanged } from "../components/LiveBadge";
 import styles from "./ratings.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Rating = {
   id: string;
@@ -76,7 +77,7 @@ export default function RatingsPage() {
         setNames(new Map((clients.data || []).map((c) => [c.id as string, (c.customer_name as string) || "Customer"])));
       }
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "Unable to load ratings.");
+      setLoadError(error instanceof Error ? friendlyError(error) : "Unable to load ratings.");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -157,7 +158,7 @@ export default function RatingsPage() {
     const { error } = await supabase.rpc("review_rating", { p_id: id });
     setBusyId(null);
     if (error) {
-      setLoadError(error.message);
+      setLoadError(friendlyError(error));
       return;
     }
     void load(true);

@@ -538,3 +538,50 @@ body:has(.introScreen, .whoIntro) [aria-label="Cookie notice"] {
 html.lite nav.nav {
   background: rgba(2, 8, 12, 0.97) !important;
 }
+
+/* ------------------------------------------------------------------
+   Light mode (switch in the staff header, ThemeToggle.tsx).
+   The colours across the site are written for a dark background, so light
+   mode turns the brightness of the whole page around and keeps every hue:
+   near-black backgrounds become near-white, light text becomes dark, the
+   cyan accents stay cyan. Contrast is the same as in dark mode, just flipped.
+   Pictures, videos, maps, QR codes and other media are turned back so they
+   show their real colours. The public pages (home, who we are, get the app,
+   legal pages, log in, sign up) mark themselves with data-public-page and keep
+   their dark design. A filter on the root element does
+   not change how fixed elements are placed.
+   ------------------------------------------------------------------ */
+html[data-theme="light"]:not(:has([data-public-page])) {
+  filter: invert(1) hue-rotate(180deg);
+  /* The area past the page edges (overscroll) is painted unfiltered. */
+  background: #f5f5f5;
+}
+
+html[data-theme="light"]:not(:has([data-public-page]))
+  :is(img, video, canvas, iframe, embed, object, svg image, [data-keep-colors]) {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+/* Pictures inside an element that is already turned back must not be turned twice. */
+html[data-theme="light"]:not(:has([data-public-page])) [data-keep-colors] :is(img, video, canvas, iframe, svg image) {
+  filter: none;
+}
+
+/* The open list of a dropdown is drawn by the browser, outside the filter. */
+html[data-theme="light"]:not(:has([data-public-page])) select option,
+html[data-theme="light"]:not(:has([data-public-page])) select optgroup {
+  background-color: #f2f8fb;
+  color: #0b1722;
+}
+html[data-theme="light"]:not(:has([data-public-page])) select option:checked,
+html[data-theme="light"]:not(:has([data-public-page])) select option:hover {
+  background-color: #bfe6f3;
+  color: #04121b;
+}
+
+@media print {
+  html[data-theme="light"]:not(:has([data-public-page])),
+  html[data-theme="light"]:not(:has([data-public-page])) :is(img, video, canvas, iframe, embed, object, svg image, [data-keep-colors]) {
+    filter: none;
+  }
+}

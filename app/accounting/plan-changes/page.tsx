@@ -10,6 +10,7 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 // Same look as Payment verification, so the accounting queues feel alike.
 import styles from "../verification/verification.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type PlanChange = {
   id: string;
@@ -80,7 +81,7 @@ export default function PlanChangesPage() {
       if (error) throw new Error(error.message);
       setRows((data || []) as PlanChange[]);
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "Unable to load plan changes.");
+      setLoadError(error instanceof Error ? friendlyError(error) : "Unable to load plan changes.");
     } finally {
       setLoading(false);
       setRefreshing(false);

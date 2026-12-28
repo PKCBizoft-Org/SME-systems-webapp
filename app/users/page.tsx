@@ -9,6 +9,9 @@ import { createClient } from '@/lib/supabaseClient'
 import { StaffVerification } from '../components/StaffVerification'
 import { adminDelete } from '@/lib/adminDelete'
 import { EMPTY_LOCATION, LocationFields, LocationValue } from '../components/LocationFields'
+import { friendlyError } from '@/lib/friendlyError';
+import { appConfirm } from '@/app/components/AppDialog';
+import { useBusinessName } from '../components/useBusinessName'
 
 
 type TenantRole = 'admin' | 'technician' | 'customer' | 'accounting' | 'inventory' | 'stockman' | 'collector'
@@ -79,6 +82,7 @@ const ROLE_OPTIONS: { value: TenantRole; label: string }[] = [
 ]
 
 export default function UsersPage() {
+  const businessName = useBusinessName() || 'your business'
   const router = useRouter()
   const supabase = createClient()
 
@@ -244,11 +248,11 @@ export default function UsersPage() {
     if (!tenantId) return
     const question =
       action === 'reset'
-        ? `Generate a new temporary password for ${user.email} and email it to them?`
+        ? { title: 'Reset this password?', message: `A new temporary password is made for ${user.email} and emailed to them.`, yes: 'Reset password' }
         : action === 'deactivate'
-          ? `Deactivate ${user.email}? They will not be able to sign in until you reactivate them.`
-          : `Reactivate ${user.email}?`
-    if (!window.confirm(question)) return
+          ? { title: `Deactivate ${user.email}?`, message: 'They will not be able to sign in until you reactivate them.', yes: 'Deactivate' }
+          : { title: `Reactivate ${user.email}?`, message: 'They can sign in again.', yes: 'Reactivate' }
+    if (!(await appConfirm(question.message, { title: question.title, yes: question.yes, danger: action === 'deactivate' }))) return
 
     setBusyUserId(user.id)
     setRowNotice('')
@@ -287,7 +291,7 @@ export default function UsersPage() {
       await loadUsers(tenantId)
       await loadAudit(tenantId)
     } catch (err) {
-      setListError(err instanceof Error ? err.message : 'That action could not be completed.')
+      setListError(err instanceof Error ? friendlyError(err) : 'That action could not be completed.')
     } finally {
       setBusyUserId(null)
     }
@@ -359,7 +363,7 @@ export default function UsersPage() {
       await loadUsers(tenantId)
       await loadAudit(tenantId)
     } catch (err) {
-      setEditError(err instanceof Error ? err.message : 'Unable to save.')
+      setEditError(err instanceof Error ? friendlyError(err) : 'Unable to save.')
     } finally {
       setEditSaving(false)
     }
@@ -378,7 +382,7 @@ export default function UsersPage() {
     }
 
     if (!tenantId) {
-      setInviteError('No tenant selected.')
+      setInviteError('Choose a business first.')
       return
     }
 
@@ -465,7 +469,7 @@ export default function UsersPage() {
       } else if (result.newAccount) {
         setInviteSuccess(`${email} was added. A temporary password was emailed to them.`)
       } else {
-        setInviteSuccess(`${email} already had an account, so they were given access to this tenant.`)
+        setInviteSuccess(`${email} already had an account, so they were given access to ${businessName}.`)
       }
       setInviteEmail('')
       setInviteRole('')
@@ -515,12 +519,12 @@ export default function UsersPage() {
           <div>
             <div className="eyebrow">
               <span className="liveDot" />
-              PKC BIZOFT / ACCESS CONTROL
+              {businessName.toUpperCase()} / USERS
             </div>
             <h1>Users</h1>
             <p className="subtitle">
-              Add staff and manage who has access to this tenant&apos;s data.
-              Everyone you add is scoped to this tenant only.
+              Add staff and choose what each person can do. Everyone you add can only see {businessName}&apos;s
+              records.
             </p>
           </div>
 
@@ -552,8 +556,8 @@ export default function UsersPage() {
         <div className="usersTable">
           <div className="tableHead">
             <span>Email</span>
-            <span>System role</span>
-            <span>Tenant role</span>
+            <span>Account type</span>
+            <span>Role</span>
             <span>Status</span>
             <span>Invited by</span>
             <span>Actions</span>
@@ -764,9 +768,9 @@ export default function UsersPage() {
             <h2>Add a user</h2>
             <p className="modalSubtitle">
               Every field is required. A strong temporary password is generated
-              and emailed to them from PKC BIZOFT. It expires in 24 hours, and
-              they must choose their own password the first time they sign in.
-              Their account has access to this tenant only.
+              and emailed to them. It expires in 24 hours, and they must choose
+              their own password the first time they sign in. They can only see
+              {' '}{businessName}&apos;s records.
             </p>
 
             <form onSubmit={handleInvite} className="inviteForm">

@@ -6,6 +6,8 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import { useInsightsAccess } from "../useInsightsAccess";
 import styles from "../../accounting/reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
+import { appPrompt } from "@/app/components/AppDialog";
 
 type Truck = { user_id: string; item_id: string; item: string; unit: string | null; quantity: number; min_quantity: number; low: boolean };
 type Tech = { user_id: string; name: string };
@@ -29,7 +31,7 @@ export default function TrucksPage() {
   const load = useCallback(async () => {
     const { data, error: rpcError } = await supabase.rpc("truck_overview");
     if (rpcError) {
-      setError(rpcError.message);
+      setError(friendlyError(rpcError));
       return;
     }
     const overview = data as { trucks: Truck[]; technicians: Tech[]; items: Item[] };
@@ -60,7 +62,7 @@ export default function TrucksPage() {
     });
     setBusy(false);
     if (rpcError) {
-      setError(rpcError.message);
+      setError(friendlyError(rpcError));
       return;
     }
     setNotice(`Loaded. ${techs.find((t) => t.user_id === effectiveTech)?.name} now carries ${Number(data)} of it.`);
@@ -69,7 +71,7 @@ export default function TrucksPage() {
   }
 
   async function unload(truck: Truck) {
-    const text = window.prompt(`How many ${truck.item} to take back? (up to ${truck.quantity})`, String(truck.quantity));
+    const text = await appPrompt(`Up to ${truck.quantity} can go back to the warehouse.`, { title: `Take back ${truck.item}?`, label: "Quantity", initial: String(truck.quantity), inputMode: "decimal", yes: "Take back" });
     if (text === null) return;
     const amount = Number(text);
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -82,7 +84,7 @@ export default function TrucksPage() {
     const { error: rpcError } = await supabase.rpc("unload_truck_stock", { p_user: truck.user_id, p_item: truck.item_id, p_qty: amount });
     setBusy(false);
     if (rpcError) {
-      setError(rpcError.message);
+      setError(friendlyError(rpcError));
       return;
     }
     setNotice(`${amount} ${truck.item} returned to the central stock.`);

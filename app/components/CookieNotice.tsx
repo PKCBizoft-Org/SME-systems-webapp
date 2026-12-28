@@ -76,13 +76,13 @@ export function CookieNotice() {
       </svg>
       We use only essential cookies to keep you signed in and your account safe. No ads, no tracking. Read our{" "}
       <a href="/cookies" style={{ color: "#4ce8ff" }}>Cookie Notice</a>,{" "}
-      <a href="/privacy" style={{ color: "#4ce8ff" }}>Privacy Policy</a> and{" "}
-      <a href="/terms" style={{ color: "#4ce8ff" }}>Terms</a>.
+      <a href="/business-privacy" style={{ color: "#4ce8ff" }}>Privacy Notice</a> and{" "}
+      <a href="/business-terms" style={{ color: "#4ce8ff" }}>Terms of Service</a>.
       <div style={{ marginTop: 10, textAlign: "right" }}>
         <button
           onClick={accept}
           style={{
-            minHeight: 38,
+            minHeight: 44,
             padding: "0 18px",
             border: "1px solid #0e72ad",
             borderRadius: 8,

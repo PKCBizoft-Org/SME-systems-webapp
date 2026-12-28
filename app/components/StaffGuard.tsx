@@ -23,7 +23,7 @@ export function StaffGuard() {
 
       const status = await response.json()
       if (status.staff && !status.verified) {
-        await supabase.auth.signOut()
+        await supabase.auth.signOut({ scope: "local" })
         window.location.href = '/login'
       }
     }

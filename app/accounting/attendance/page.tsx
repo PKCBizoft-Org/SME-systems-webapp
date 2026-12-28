@@ -7,6 +7,8 @@ import { createClient } from "../../../lib/supabaseClient";
 import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "../verification/verification.module.css";
+import { friendlyError } from "@/lib/friendlyError";
+import { appConfirm } from "@/app/components/AppDialog";
 
 type Row = {
   user_id: string;
@@ -82,7 +84,7 @@ export default function AttendancePage() {
       setRadius(String(s.radius));
       setStart(s.start);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load attendance.");
+      setError(err instanceof Error ? friendlyError(err) : "Could not load attendance.");
     } finally {
       setLoading(false);
     }
@@ -136,31 +138,31 @@ export default function AttendancePage() {
       setNotice("Saved. QR time-ins now check this office location.");
       await load(from, to);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save.");
+      setError(err instanceof Error ? friendlyError(err) : "Could not save.");
     } finally {
       setSaving(false);
     }
   }
 
   async function newQr() {
-    if (!window.confirm("Make a new QR code? The printed one stops working right away, so print and post the new one.")) return;
+    if (!(await appConfirm("The printed QR code stops working right away, so print and post the new one.", { title: "Make a new QR code?", yes: "Make new QR" }))) return;
     try {
       await api("/api/hr/attendance", { method: "POST", body: JSON.stringify({ action: "new_qr" }) });
       setNotice("New QR made. Print it and replace the old one at the office.");
       await load(from, to);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not make a new QR.");
+      setError(err instanceof Error ? friendlyError(err) : "Could not make a new QR.");
     }
   }
 
   async function officeNetwork(action: "add_ip" | "clear_ips") {
-    if (action === "clear_ips" && !window.confirm("Forget all saved office networks? Office staff cannot time in on a computer until one is saved again.")) return;
+    if (action === "clear_ips" && !(await appConfirm("Office staff cannot time in on a computer until a network is saved again.", { title: "Forget all saved office networks?", yes: "Forget networks", danger: true }))) return;
     try {
       await api("/api/hr/attendance", { method: "POST", body: JSON.stringify({ action }) });
       setNotice(action === "add_ip" ? "Saved. Computers on this internet connection can now time in." : "Office networks cleared.");
       await load(from, to);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the network.");
+      setError(err instanceof Error ? friendlyError(err) : "Could not save the network.");
     }
   }
 
@@ -234,7 +236,7 @@ export default function AttendancePage() {
             <Link href="/accounting" className={styles.back}>
               ← Accounting
             </Link>
-            <h1>Attendance (HR)</h1>
+            <h1>Attendance</h1>
             <p>
               Technicians and collectors time in and out in the app by scanning the office QR. It only works at the office
               (the phone&apos;s GPS must be near it). Late = first time in after {settings?.start || "08:00"}.

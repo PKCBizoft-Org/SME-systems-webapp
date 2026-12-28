@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { createClient } from '@/lib/supabaseClient'
+import { friendlyError } from '@/lib/friendlyError';
 
 type Option = { code: string; name: string }
 
@@ -65,7 +66,7 @@ export function LocationFields({ onChange }: { onChange: (value: LocationValue) 
   useEffect(() => {
     load('region', null)
       .then(setRegions)
-      .catch((e: Error) => setError(`Unable to load regions: ${e.message}`))
+      .catch((e: Error) => setError(`Unable to load regions: ${friendlyError(e)}`))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -114,7 +115,7 @@ export function LocationFields({ onChange }: { onChange: (value: LocationValue) 
       setProvinces(provinceRows)
       if (provinceRows.length === 0) setCities(await load('city_municipality', code))
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to load provinces.')
+      setError(e instanceof Error ? friendlyError(e) : 'Unable to load provinces.')
     } finally {
       setLoading(false)
     }
@@ -132,7 +133,7 @@ export function LocationFields({ onChange }: { onChange: (value: LocationValue) 
     try {
       setCities(await load('city_municipality', code))
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to load cities.')
+      setError(e instanceof Error ? friendlyError(e) : 'Unable to load cities.')
     } finally {
       setLoading(false)
     }
@@ -148,7 +149,7 @@ export function LocationFields({ onChange }: { onChange: (value: LocationValue) 
     try {
       setBarangays(await load('barangay', code))
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to load barangays.')
+      setError(e instanceof Error ? friendlyError(e) : 'Unable to load barangays.')
     } finally {
       setLoading(false)
     }

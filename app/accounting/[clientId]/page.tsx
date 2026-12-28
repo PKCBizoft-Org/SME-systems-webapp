@@ -13,6 +13,7 @@ import { PkcLoader } from "../../components/PkcLoader";
 import { useBusinessName } from "@/app/components/useBusinessName";
 import { openDoc } from "@/lib/openDoc";
 import { recordDelete } from "@/lib/recordDelete";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Client = {
   id: string;
@@ -78,6 +79,7 @@ type PaymentRecord = {
   payment_date: string | null;
   payment_method: string | null;
   proof_path: string | null;
+  collector_name?: string | null;
 };
 
 type ReminderResult = { type: "success" | "error"; message: string };
@@ -126,7 +128,7 @@ type ProofSubmission = {
 
 const PAYMENT_COLUMNS = `
   id, tenant_id, client_id, billing_id, payment_id, receipt_number,
-  amount_paid, payment_date, payment_method, proof_path
+  amount_paid, payment_date, payment_method, proof_path, collector_name
 `;
 
 
@@ -141,6 +143,13 @@ function getInitials(name: string | null) {
 // Today's date in the Philippines, whatever time zone this computer uses.
 function phToday() {
   return new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10);
+}
+
+// A YYYY-MM-DD date moved by some days.
+function addDaysIso(iso: string, days: number) {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }
 
 function amountOf(bill: BillingRecord) {
@@ -251,6 +260,9 @@ export default function AccountingCustomerPage() {
   const [recordFor, setRecordFor] = useState<{ bill: BillingRecord; balance: number } | null>(null);
   const [recAmount, setRecAmount] = useState("");
   const [recMethod, setRecMethod] = useState("Cash");
+  // PKC 2026-12-15: the collector who took the money, when the admin records it for them.
+  const [recCollector, setRecCollector] = useState("");
+  const [collectors, setCollectors] = useState<{ id: string; label: string }[]>([]);
   const [recReference, setRecReference] = useState("");
   const [recDate, setRecDate] = useState("");
   const [recMax, setRecMax] = useState("");
@@ -331,7 +343,7 @@ export default function AccountingCustomerPage() {
 
         if (billingResult.error) {
           setBilling([]);
-          setBillingError(billingResult.error.message);
+          setBillingError(friendlyError(billingResult.error));
         } else setBilling((billingResult.data || []) as BillingRecord[]);
 
         let paymentsResult = paymentsResultRaw;
@@ -352,7 +364,7 @@ export default function AccountingCustomerPage() {
 
         if (paymentsResult.error) {
           setPayments([]);
-          setPaymentsError(paymentsResult.error.message);
+          setPaymentsError(friendlyError(paymentsResult.error));
         } else setPayments((paymentsResult.data || []) as PaymentRecord[]);
       } catch (error) {
         console.error("Accounting customer load error:", error);
@@ -513,11 +525,22 @@ export default function AccountingCustomerPage() {
     setRecSecondary("");
     setRecAmount(balance.toFixed(2));
     setRecMethod("Cash");
+    setRecCollector("");
     setRecReference("");
     setRecNote("");
     setRecDate(phToday());
     setRecMax(phToday());
     setRecWaiting(0);
+    if (!collectors.length) {
+      void (async () => {
+        const { data } = await createClient().auth.getSession();
+        const response = await fetch(`/api/accounting/record-payment?clientId=${encodeURIComponent(clientId ?? "")}`, {
+          headers: { Authorization: `Bearer ${data.session?.access_token ?? ""}` },
+        }).catch(() => null);
+        const json = response?.ok ? await response.json().catch(() => null) : null;
+        if (json?.collectors) setCollectors(json.collectors);
+      })();
+    }
     setRecProof(null);
     setRecProofPath("");
     setRecSameImage(false);
@@ -570,6 +593,7 @@ export default function AccountingCustomerPage() {
           billingId: recordFor.bill.id,
           amount,
           method: recMethod,
+          collectedBy: recCollector || undefined,
           reference: recReference.trim(),
           paidOn: recDate,
           note: recNote.trim(),
@@ -601,7 +625,7 @@ export default function AccountingCustomerPage() {
       );
       void loadAccount(true);
     } catch (error) {
-      setRecError(error instanceof Error ? error.message : "The payment could not be recorded.");
+      setRecError(error instanceof Error ? friendlyError(error) : "The payment could not be recorded.");
     } finally {
       setRecBusy(false);
     }
@@ -643,7 +667,7 @@ export default function AccountingCustomerPage() {
     const amount = Number(addAmount.replace(/,/g, ""));
     if (!Number.isFinite(amount) || amount <= 0) return setAddError("Enter the amount.");
     if (addType === "Adjustment" && !addNote.trim()) return setAddError("Say what the adjustment is for.");
-    if (addBillDate && addBillDate > phToday()) return setAddError("The bill date cannot be in the future.");
+    if (addBillDate && addBillDate > addDaysIso(phToday(), 62)) return setAddError("The bill date can be at most 2 months ahead.");
     if (addBillDate && addDue && addBillDate > addDue) return setAddError("The bill date cannot be after the due date.");
 
     const { data } = await supabase.auth.getSession();
@@ -674,7 +698,7 @@ export default function AccountingCustomerPage() {
       );
       void loadAccount(true);
     } catch (error) {
-      setAddError(error instanceof Error ? error.message : "The bill could not be added.");
+      setAddError(error instanceof Error ? friendlyError(error) : "The bill could not be added.");
     } finally {
       setAddBusy(false);
     }
@@ -690,7 +714,7 @@ export default function AccountingCustomerPage() {
       setClient({ ...client, billing_day: day });
       setFlash(`Monthly bills now show on the ${billingDayText(day)}.`);
     } catch (error) {
-      setFlash(error instanceof Error ? error.message : "The billing day could not be changed.");
+      setFlash(error instanceof Error ? friendlyError(error) : "The billing day could not be changed.");
     } finally {
       setDayBusy(false);
     }
@@ -712,7 +736,7 @@ export default function AccountingCustomerPage() {
       setClient({ ...client, billing_schedule: schedule, due_day: nextDueDay });
       setFlash(schedule === "mid_month" ? "Switched to mid-month billing cycle." : "Switched to end-of-month billing cycle.");
     } catch (error) {
-      setFlash(error instanceof Error ? error.message : "The billing schedule could not be changed.");
+      setFlash(error instanceof Error ? friendlyError(error) : "The billing schedule could not be changed.");
     } finally {
       setDayBusy(false);
     }
@@ -724,7 +748,7 @@ export default function AccountingCustomerPage() {
     const { data, error } = await supabase.storage.from("payment-proofs").createSignedUrl(path, 300);
     if (error || !data?.signedUrl) {
       tab?.close();
-      setPaymentsError(error?.message || "Unable to open the payment photo.");
+      setPaymentsError(friendlyError(error, "Unable to open the payment photo."));
       return;
     }
     if (tab) tab.location.href = data.signedUrl;
@@ -745,7 +769,7 @@ export default function AccountingCustomerPage() {
     }
     const { data, error } = await supabase.storage.from("payment-proofs").createSignedUrl(submission.proof_path, 300);
     if (error || !data?.signedUrl) {
-      setProofError(error?.message || "Unable to open the receipt image.");
+      setProofError(friendlyError(error, "Unable to open the receipt image."));
       return;
     }
     setProofUrl(data.signedUrl);
@@ -1094,7 +1118,6 @@ export default function AccountingCustomerPage() {
                       const sched = scheduleSummary(client.billing_schedule, client.billing_day, client.due_day, client.install_date);
                       return (
                         <>
-                          <Detail label="Cycle" value={client.billing_cycle || "Monthly"} />
                           <div className="detail">
                             <span>Schedule</span>
                             <select
@@ -1218,7 +1241,6 @@ export default function AccountingCustomerPage() {
                     <th>Grace until</th>
                     <th>Disconnect</th>
                     <th>Terminate</th>
-                    <th>Billing period</th>
                     <th className="right">Amount</th>
                     <th className="right">Balance</th>
                     <th>Status</th>
@@ -1235,6 +1257,11 @@ export default function AccountingCustomerPage() {
                       <tr key={bill.id}>
                         <td>
                           <strong>{bill.bill_id || bill.id.slice(0, 8)}</strong>
+                          {bill.bill_date && bill.due_date && (
+                            <small className="bill-note" title="Billing period: bill date to due date">
+                              {formatDate(bill.bill_date)} – {formatDate(bill.due_date)}
+                            </small>
+                          )}
                         </td>
                         <td>{bill.bill_type || "—"}</td>
                         <td>{formatDate(bill.bill_date)}</td>
@@ -1242,11 +1269,6 @@ export default function AccountingCustomerPage() {
                         <td>{formatDate(bill.grace_until)}</td>
                         <td>{formatDate(bill.disconnect_date)}</td>
                         <td>{formatDate(bill.terminate_date)}</td>
-                        <td>
-                          {bill.billing_period_start && bill.billing_period_end
-                            ? `${formatDate(bill.billing_period_start)} – ${formatDate(bill.billing_period_end)}`
-                            : "—"}
-                        </td>
                         <td className="right">{formatPeso(amount)}</td>
                         <td className="right balance">{formatPeso(balance)}</td>
                         <td>
@@ -1297,7 +1319,7 @@ export default function AccountingCustomerPage() {
                   })}
                   {filteredBills.length === 0 && (
                     <tr>
-                      <td colSpan={12} className="empty">
+                      <td colSpan={11} className="empty">
                         No billing records found.
                       </td>
                     </tr>
@@ -1370,6 +1392,7 @@ export default function AccountingCustomerPage() {
                       <td>
                         <span className="method">
                           {payment.payment_method || "—"}
+                          {payment.collector_name ? <small style={{ display: "block", opacity: 0.75 }}>Collected by {payment.collector_name}</small> : null}
                         </span>
                       </td>
                       <td>
@@ -1521,7 +1544,7 @@ export default function AccountingCustomerPage() {
               <div>
                 <strong>{client.customer_name || "Customer"}</strong>
                 <small>
-                  {client.user_id ? "Gets it as a notification in the PKC BIZOFT app" : "Has not signed in to the app yet"}
+                  {client.user_id ? "Gets it as a notification in the app" : "Has not signed in to the app yet"}
                 </small>
               </div>
             </div>
@@ -1612,7 +1635,7 @@ export default function AccountingCustomerPage() {
                 <input
                   type="date"
                   value={addBillDate}
-                  max={phToday()}
+                  max={addDaysIso(phToday(), 62)}
                   onChange={(e) => setAddBillDate(e.target.value)}
                   disabled={addBusy}
                 />
@@ -1634,7 +1657,7 @@ export default function AccountingCustomerPage() {
             </div>
             <p style={{ margin: "-4px 20px 16px", opacity: 0.7, fontSize: 14 }}>
               {addType === "Monthly"
-                ? "The bill covers the month of its due date (left blank: this month, due at the end of it). The nightly job will not bill that month again."
+                ? "The bill covers the month of its due date (left blank: the bill date's month, due at the end of it). The nightly job will not bill that month again. For an advance payment, date the bill in the coming month (e.g. Jan 1)."
                 : "Left blank, it is due at the end of the month, and never less than 7 days from today."}{" "}
               Grace period, disconnection and termination follow the same days as a monthly bill.
             </p>
@@ -1712,10 +1735,22 @@ export default function AccountingCustomerPage() {
                 />
               </label>
               <label className="field">
+                <span>COLLECTED BY</span>
+                <select value={recCollector} onChange={(e) => setRecCollector(e.target.value)} disabled={recBusy}>
+                  <option value="">Office (no collector)</option>
+                  {collectors.map((c) => (
+                    <option key={c.id} value={c.id}>{c.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
                 <span>HOW THEY PAID</span>
                 <select value={recMethod} onChange={(e) => setRecMethod(e.target.value)} disabled={recBusy}>
                   <option>Cash</option>
                   <option>GCash</option>
+                  <option>Maya</option>
+                  <option>GoTyme</option>
+                  <option>BPI</option>
                   <option>Bank Transfer</option>
                 </select>
               </label>
@@ -1809,6 +1844,7 @@ const styles = `
 /* ---- record payment ---- */
 .row-action{padding:6px 10px;border:1px solid #1b3b50;border-radius:8px;background:#091923;color:#5cb9f7;font-size:13px;font-weight:900;cursor:pointer;white-space:nowrap}
 .row-action:hover{background:#0c2b45}
+.bill-note{display:block;margin-top:3px;color:#6f8796;font-size:12px;font-weight:600;white-space:nowrap}
 .flash{margin-top:12px;padding:12px 14px;border:1px solid #1a5c47;border-radius:10px;background:#092219;color:#54d99b;font-size:12px;line-height:1.5}
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 4px}
 .field input,.field select{width:100%;height:40px;padding:0 11px;border:1px solid #1d333e;border-radius:9px;outline:none;background:#050b0f;color:#d8e6ed;font:12px/1.4 inherit}

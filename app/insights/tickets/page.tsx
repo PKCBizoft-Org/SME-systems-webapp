@@ -7,6 +7,7 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import { useInsightsAccess } from "../useInsightsAccess";
 import styles from "../../accounting/reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Ticket = {
   id: string;
@@ -57,7 +58,7 @@ export default function TicketsPage() {
     setLoading(true);
     setError("");
     const { data, error: rpcError } = await supabase.rpc("staff_tickets", { p_limit: 100 });
-    if (rpcError) setError(rpcError.message);
+    if (rpcError) setError(friendlyError(rpcError));
     else setTickets((data || []) as Ticket[]);
     setLoading(false);
   }, []);
@@ -75,7 +76,7 @@ export default function TicketsPage() {
       .eq("request_id", id)
       .order("created_at", { ascending: true })
       .limit(300);
-    if (loadError) setThreadError(loadError.message);
+    if (loadError) setThreadError(friendlyError(loadError));
     else {
       setThreadError("");
       const rows = (data || []) as Message[];
@@ -108,7 +109,7 @@ export default function TicketsPage() {
     const { error: sendError } = await supabase.rpc("send_ticket_message", { p_request_id: openId, p_body: body });
     setSending(false);
     if (sendError) {
-      setThreadError(sendError.message);
+      setThreadError(friendlyError(sendError));
       return;
     }
     setDraft("");

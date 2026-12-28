@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabaseClient'
-import { StaffHeader } from '../components/StaffHeader'
+import { StaffHeader, homeHref } from '../components/StaffHeader'
+import { useBusinessName } from '../components/useBusinessName'
 import { TimeClock } from '@/app/components/TimeClock'
 import { StaffMotion } from '../components/StaffMotion'
 import styles from './inventory.module.css'
 import { BarcodeScanner, findByCode } from './BarcodeScanner'
 import { adminDelete } from '@/lib/adminDelete'
+import { friendlyError } from '@/lib/friendlyError';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -184,6 +186,7 @@ function isMissingTable(message: string) {
 
 export default function InventoryPage() {
   const router = useRouter()
+  const businessName = useBusinessName() || 'PKC BIZOFT'
   const supabase = useMemo(() => createClient(), [])
 
   const [loading, setLoading] = useState(true)
@@ -245,7 +248,8 @@ export default function InventoryPage() {
         )
 
         if (tenantIds.length === 0) {
-          setError('Inventory is only available to admin, inventory staff and stockman accounts.')
+          // Not an inventory role: back to the page they start on.
+          router.replace(homeHref((memberships || []).map((m) => String(m.role))))
           return
         }
 
@@ -290,7 +294,7 @@ export default function InventoryPage() {
         setClients((clientsRes.data || []) as ClientRow[])
         setKits((kitsRes.data || []) as Kit[])
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Something went wrong loading the inventory.')
+        setError(err instanceof Error ? friendlyError(err) : 'Something went wrong loading the inventory.')
       } finally {
         setLoading(false)
         setRefreshing(false)
@@ -411,7 +415,7 @@ export default function InventoryPage() {
       .update({ is_active: !archived })
       .eq('id', item.id)
     if (updateError) {
-      setError(updateError.message)
+      setError(friendlyError(updateError))
       return
     }
     setNotice(`${item.name} ${archived ? 'removed (history kept)' : 'restored'}.`)
@@ -438,9 +442,9 @@ export default function InventoryPage() {
           <div>
             <div className={styles.eyebrow}>
               <span className={styles.liveDot} />
-              PKC BIZOFT / OPERATIONS
+              {businessName.toUpperCase()} / INVENTORY
             </div>
-            <h1 className={styles.title}>Inventory</h1>
+            <h1 className={styles.title}>Stock list</h1>
             <p className={styles.subtitle}>
               Track installation materials — cable, connectors, devices and tools — from the moment they arrive to the
               customer site they are used on.
@@ -449,15 +453,15 @@ export default function InventoryPage() {
 
           <div className={styles.headerActions}>
             <button type="button" className={styles.btn} onClick={() => load(true)} disabled={refreshing || loading}>
-              {refreshing ? 'Refreshing…' : '↻ Refresh'}
+              {refreshing ? 'Refreshing…' : 'Refresh'}
             </button>
             {!needsMigration && (
               <>
                 <button type="button" className={styles.btn} onClick={exportCsv} disabled={visibleItems.length === 0}>
-                  ⬇ Export CSV
+                  Export CSV
                 </button>
                 <button type="button" className={styles.btn} onClick={() => setModal({ kind: 'kits' })}>
-                  🧰 Recommended kits
+                  Recommended kits
                 </button>
                 <button
                   type="button"
@@ -465,11 +469,11 @@ export default function InventoryPage() {
                   onClick={() => setModal({ kind: 'move', item: null, type: isAdmin || isStockman ? 'stock_in' : 'installation_use' })}
                   disabled={activeItems.length === 0}
                 >
-                  {isAdmin || isStockman ? '± Record movement' : '🔧 Log materials used'}
+                  {isAdmin || isStockman ? 'Record movement' : 'Log materials used'}
                 </button>
                 {isAdmin && (
                   <button type="button" className={styles.btn} onClick={() => setModal({ kind: 'bulk' })}>
-                    📦 Bulk add / restock
+                    Bulk add or restock
                   </button>
                 )}
                 {isAdmin && (
@@ -519,9 +523,7 @@ export default function InventoryPage() {
           <div className={styles.banner} role="alert">
             ⚠
             <span>
-              The inventory tables are not in the database yet. Run{' '}
-              <code>supabase/migrations/20261006120000_inventory_system.sql</code> once in the Supabase SQL editor, then
-              refresh this page.
+              Inventory is not set up for this business yet. Please contact BIZOFT support to turn it on.
             </span>
           </div>
         )}
@@ -569,7 +571,7 @@ export default function InventoryPage() {
                 />
               </div>
               <button type="button" className={styles.btn} onClick={() => setScanning(true)}>
-                📷 Scan
+                Scan barcode
               </button>
               <select
                 className={styles.select}
@@ -603,7 +605,7 @@ export default function InventoryPage() {
                 onClick={() => setLowOnly((value) => !value)}
                 aria-pressed={lowOnly}
               >
-                ⚠ Low stock only
+                Low stock only
               </button>
               {isAdmin && (
                 <button
@@ -612,7 +614,7 @@ export default function InventoryPage() {
                   onClick={() => setShowArchived((value) => !value)}
                   aria-pressed={showArchived}
                 >
-                  🗄 Removed
+                  Removed items
                 </button>
               )}
             </div>
@@ -813,7 +815,7 @@ export default function InventoryPage() {
                                 style={{ marginTop: 6, padding: '4px 8px', fontSize: 11 }}
                                 onClick={() => setModal({ kind: 'photos', move })}
                               >
-                                📷 Proof
+                                Proof
                               </button>
                             )}
                           </div>
@@ -1124,7 +1126,7 @@ function PhotosModal({ move, itemName, onClose }: { move: Movement; itemName: st
         const path = move[column]
         if (!path) continue
         const { data, error: signError } = await supabase.storage.from(RECEIPTS_BUCKET).createSignedUrl(path, 600)
-        if (signError && !cancelled) setError(signError.message)
+        if (signError && !cancelled) setError(friendlyError(signError))
         if (data?.signedUrl) next[kind] = data.signedUrl
       }
       if (!cancelled) setUrls(next)
@@ -1335,7 +1337,7 @@ function ItemModal({
           <label className={styles.label} htmlFor="inv-barcode">Barcode (optional)</label>
           <div style={{ display: 'flex', gap: 8 }}>
             <input id="inv-barcode" className={styles.input} style={{ flex: 1 }} value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="Scan or type the code on the box" autoComplete="off" />
-            <button type="button" className={styles.btn} onClick={() => setScanning(true)}>📷 Scan</button>
+            <button type="button" className={styles.btn} onClick={() => setScanning(true)}>Scan barcode</button>
           </div>
         </div>
         {scanning && (
@@ -1439,7 +1441,7 @@ function KitsModal({
       .single()
     if (error || !kit) {
       setBusy(false)
-      return setFormError(error?.message || 'Could not create the kit.')
+      return setFormError(friendlyError(error, 'Could not create the kit.'))
     }
     const { error: lineError } = await supabase
       .from('inventory_kit_items')
@@ -1448,7 +1450,7 @@ function KitsModal({
       // Do not leave a half-built kit behind.
       await supabase.from('inventory_kits').delete().eq('id', kit.id)
       setBusy(false)
-      return setFormError(lineError.message)
+      return setFormError(friendlyError(lineError))
     }
     setBusy(false)
     setName('')
@@ -1600,7 +1602,7 @@ function SerialsModal({ item, onClose }: { item: Item; onClose: () => void }) {
       .limit(1000)
       .then(({ data, error: e }) => {
         if (cancelled) return
-        if (e) setError(e.message)
+        if (e) setError(friendlyError(e))
         else setRows((data || []) as SerialRow[])
       })
     return () => {
@@ -1809,7 +1811,7 @@ function MoveModal({
     setBusy(false)
 
     if (error) {
-      setFormError(error.message)
+      setFormError(friendlyError(error))
       return
     }
 
@@ -1858,7 +1860,7 @@ function MoveModal({
                 </option>
               ))}
             </select>
-            <button type="button" className={styles.btn} onClick={() => { setScanFor('item'); setScanning(true) }}>📷 Scan</button>
+            <button type="button" className={styles.btn} onClick={() => { setScanFor('item'); setScanning(true) }}>Scan barcode</button>
           </div>
         </div>
         {scanning && (
@@ -1928,7 +1930,7 @@ function MoveModal({
                 autoFocus
               />
               <button type="button" className={styles.btn} onClick={() => addSerial(serialInput)}>Add</button>
-              <button type="button" className={styles.btn} onClick={() => { setScanFor('serial'); setScanning(true) }}>📷 Scan</button>
+              <button type="button" className={styles.btn} onClick={() => { setScanFor('serial'); setScanning(true) }}>Scan barcode</button>
             </div>
             <span className={styles.hint}>A barcode gun works too: scan into the box and it adds on Enter. Tick “damaged” for a unit that arrived broken.</span>
             {serials.length > 0 && (
@@ -2135,7 +2137,7 @@ function BulkModal({
       )
       if (error) throw error
     } catch (err) {
-      return setFormError(err instanceof Error ? err.message : (err as { message?: string })?.message || 'Could not save.')
+      return setFormError(err instanceof Error ? friendlyError(err) : (err as { message?: string })?.message || 'Could not save.')
     } finally {
       setBusy(false)
     }
@@ -2194,7 +2196,7 @@ function BulkModal({
       }
       onSaved(`${filled.length} item${filled.length === 1 ? '' : 's'} added.`)
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : (err as { message?: string })?.message || 'Could not save.')
+      setFormError(err instanceof Error ? friendlyError(err) : (err as { message?: string })?.message || 'Could not save.')
     } finally {
       setBusy(false)
     }
@@ -2219,7 +2221,7 @@ function BulkModal({
             className={`${styles.btn} ${mode === 'restock' ? styles.btnPrimary : ''}`}
             onClick={() => setMode('restock')}
           >
-            📥 Restock existing
+            Restock existing
           </button>
           <button
             type="button"
@@ -2259,7 +2261,7 @@ function BulkModal({
                     input.value = ''
                   }}
                 />
-                <button type="button" className={styles.btn} onClick={() => setScanning(true)}>📷 Scan</button>
+                <button type="button" className={styles.btn} onClick={() => setScanning(true)}>Scan barcode</button>
               </div>
               {scanNote && <span className={styles.hint}>{scanNote}</span>}
             </div>

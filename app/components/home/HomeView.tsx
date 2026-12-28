@@ -5,15 +5,21 @@
 
 import { useEffect, useState } from "react";
 import { HomeFaq } from "./HomeExtras";
-import { HOME_TEXT, LANG_KEY, LANGS, type Lang } from "./homeText";
+import { PhoneMock, Showcase, SystemIcon } from "./HomeShowcase";
+import show from "./showcase.module.css";
+import { HOME_TEXT, LANG_KEY, LANGS, fill, type Lang } from "./homeText";
 import styles from "./home.module.css";
+import { PublicFooter } from "../PublicFooter";
+import { SUPPORT } from "@/lib/contact";
 
 const APP_DOWNLOAD_URL = "/download";
-const CONTACT_PHONE = "09057404840";
-const CONTACT_PHONE_LABEL = "0905 740 4840";
-const FACEBOOK_URL = "https://www.facebook.com/PKCGrpofCmpny";
-const MESSENGER_URL = "https://m.me/PKCGrpofCmpny";
-const CONTACT_EMAIL = "pkc.netlink.biz@gmail.com";
+const FACEBOOK_URL = SUPPORT.facebook;
+const MESSENGER_URL = SUPPORT.messenger;
+const CONTACT_EMAIL = SUPPORT.email;
+
+// The lowest plan that has each system, in the order of HOME_TEXT.systems
+// (matches business_plans and lib/features.ts: Starter has the core only).
+const SYSTEM_PLAN: ("" | "Pro" | "Business")[] = ["", "", "Pro", "Pro", "Pro", "", "Business", "Pro", "Pro", "Pro"];
 
 // The FAQ in the format Google and Bing read (always the English answers).
 const FAQ_JSON_LD = {
@@ -77,7 +83,7 @@ export default function HomeView() {
   );
 
   return (
-    <main className={styles.root}>
+    <main className={styles.root} data-public-page="">
       <header className={styles.header}>
         <div className={`${styles.wrap} ${styles.nav}`}>
           <a className={styles.brand} href="#top" aria-label="PKC BIZOFT">
@@ -86,6 +92,7 @@ export default function HomeView() {
           </a>
           <nav className={styles.links} aria-label="Primary">
             <a href="#systems">{t.navSystems}</a>
+            <a href="#plans">{t.navPlans}</a>
             <a href="/who-we-are">{t.navWho}</a>
             <a href="#contact">{t.navContact}</a>
           </nav>
@@ -117,6 +124,7 @@ export default function HomeView() {
           <div className={styles.menu} id="mobile-menu">
             <div className={styles.wrap}>
               <a href="#systems" onClick={close}>{t.navSystems}</a>
+              <a href="#plans" onClick={close}>{t.navPlans}</a>
               <a href="/who-we-are">{t.navWho}</a>
               <a href="#contact" onClick={close}>{t.navContact}</a>
               <a href={APP_DOWNLOAD_URL}>{t.getApp}</a>
@@ -136,31 +144,53 @@ export default function HomeView() {
       </div>
 
       <section className={styles.hero} id="top">
-        <div className={styles.wrap}>
-          <h1>{t.heroTitle}</h1>
-          <p className={styles.lead}>{t.heroText}</p>
-          <div className={styles.heroActions}>
-            <a className={styles.btn} href="#contact">{t.talk}</a>
-            <a className={styles.link} href="#systems">{t.seeSystems}</a>
+        <div className={`${styles.wrap} ${show.heroGrid}`}>
+          <div>
+            <h1>{t.heroTitle}</h1>
+            <p className={styles.lead}>{t.heroText}</p>
+            <div className={styles.heroActions}>
+              <a className={styles.btn} href="#contact">{t.talk}</a>
+              <a className={styles.link} href="#systems">{t.seeSystems}</a>
+            </div>
           </div>
+          <Showcase t={t} />
         </div>
       </section>
 
       <section className={styles.section} id="systems">
         <div className={styles.wrap}>
           <h2>{t.systemsTitle}</h2>
-          <ul className={styles.ledger}>
-            {t.systems.map(([name, text]) => (
-              <li key={name}>
-                <h3>{name}</h3>
-                <p>{text}</p>
-              </li>
-            ))}
-          </ul>
-          <div className={styles.usedBy}>
-            <h3>{t.usedTitle}</h3>
-            <p>{t.usedText}</p>
-          </div>
+          {(
+            [
+              ["", t.groupAll, t.allPlans, show.badgeAll],
+              ["Pro", t.groupPro, fill(t.fromPlan, { plan: "Pro" }), show.badgePro],
+              ["Business", t.groupBiz, t.bizOnly, show.badgeBiz],
+            ] as const
+          ).map(([plan, heading, badge, badgeClass]) => (
+            <div key={heading} className={show.group}>
+              <h3 className={`${show.groupTitle} ${badgeClass}`}>{heading}</h3>
+              <ul className={show.grid}>
+                {t.systems.map(([name, text], i) =>
+                  SYSTEM_PLAN[i] === plan ? (
+                    <li key={name} className={show.card}>
+                      <div className={show.cardHead}>
+                        <SystemIcon index={i} />
+                        <span className={`${show.badge} ${badgeClass}`}>{badge}</span>
+                      </div>
+                      <h3>{name}</h3>
+                      <p>{text}</p>
+                    </li>
+                  ) : null,
+                )}
+                {plan === "Business" ? (
+                  <li className={`${show.card} ${show.usedCard}`}>
+                    <h3>{t.usedTitle}</h3>
+                    <p>{t.usedText}</p>
+                  </li>
+                ) : null}
+              </ul>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -180,6 +210,67 @@ export default function HomeView() {
 
       <section className={styles.section}>
         <div className={styles.wrap}>
+          <h2>{t.stepsTitle}</h2>
+          <ol className={show.steps}>
+            {t.steps.map(([name, text]) => (
+              <li key={name}>
+                <h3>{name}</h3>
+                <p>{text}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <section className={styles.section} id="plans">
+        <div className={styles.wrap}>
+          <h2>{t.bizPlansTitle}</h2>
+          <p className={show.plansLead}>{t.bizPlansText}</p>
+          <div className={show.planGrid}>
+            {t.bizPlans.map(([name, limit, intro, list], i) => (
+              <div key={name} className={`${show.plan} ${i === 2 ? show.planTop : ""}`}>
+                <h3>{name}</h3>
+                <p className={show.limit}>{limit}</p>
+                {i === 2 ? <span className={show.used}>{t.usedOnBusiness}</span> : null}
+                <p>{intro}</p>
+                <ul>
+                  {list.split("|").map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+                <div className={show.planCta}>
+                  <a className={i === 2 ? styles.btn : styles.link} href="#contact">{t.quote}</a>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className={styles.section} id="app">
+        <div className={styles.wrap}>
+          <h2>{t.appTitle}</h2>
+          <p className={show.plansLead}>{t.appText}</p>
+          <div className={show.appGrid}>
+            <div className={show.appCard}>
+              <h3>{t.appAndroid}</h3>
+              <p>{t.appAndroidText}</p>
+              <a className={`${styles.btn} ${show.appCta}`} href={APP_DOWNLOAD_URL}>{t.appAndroidBtn}</a>
+            </div>
+            <div className={show.appCard}>
+              <h3>{t.appIphone}</h3>
+              <p>{t.appIphoneText}</p>
+              <a className={`${styles.link} ${show.appCta}`} href="/app">{t.appIphoneBtn}</a>
+            </div>
+            <div className={show.appPhone}>
+              <PhoneMock t={t} compact />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className={styles.section}>
+        <div className={styles.wrap}>
           <HomeFaq t={t} />
         </div>
       </section>
@@ -189,7 +280,7 @@ export default function HomeView() {
           <h2>{t.contactTitle}</h2>
           <p className={styles.lead}>{t.contactText}</p>
           <div className={styles.heroActions}>
-            <a className={styles.btn} href={`tel:${CONTACT_PHONE}`}>{t.call} {CONTACT_PHONE_LABEL}</a>
+            <a className={styles.btn} href={SUPPORT.phoneHref}>{t.call} {SUPPORT.phoneDisplay}</a>
             <a className={styles.link} href={MESSENGER_URL} target="_blank" rel="noopener noreferrer">{t.messenger} ↗</a>
             <a className={styles.link} href={`mailto:${CONTACT_EMAIL}`}>{t.emailUs}: {CONTACT_EMAIL}</a>
             <a className={styles.link} href={FACEBOOK_URL} target="_blank" rel="noopener noreferrer">{t.facebook} ↗</a>
@@ -197,24 +288,7 @@ export default function HomeView() {
         </div>
       </section>
 
-      <footer className={styles.footer}>
-        <div className={`${styles.wrap} ${styles.footInner}`}>
-          <div>
-            <strong>PKC BIZOFT</strong>
-            <span>{t.footerTag}</span>
-          </div>
-          <nav aria-label="Footer">
-            <a href="/who-we-are">{t.navWho}</a>
-            <a href="/download">{t.getApp}</a>
-            <a href="/login">{t.logIn}</a>
-            <a href="/terms">Terms</a>
-            <a href="/privacy">Privacy</a>
-            <a href="/cookies">Cookies</a>
-            <a href="/guide">Guide</a>
-          </nav>
-          <span className={styles.copy}>© 2026 PKC BIZOFT (Bizoft PH)</span>
-        </div>
-      </footer>
+      <PublicFooter />
 
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(FAQ_JSON_LD) }} />
     </main>

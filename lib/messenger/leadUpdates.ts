@@ -51,7 +51,7 @@ export async function notifyLead(admin: SupabaseClient, leadId: string, kind: Le
     console.error('Lead update on Messenger failed:', err instanceof Error ? err.message : err)
     if (lead.mobile && smsConfigured()) {
       try {
-        await sendSms(lead.mobile, `${biz}: ${text}`.slice(0, 450))
+        await sendSms(lead.mobile, text.slice(0, 450))
         via = 'sms'
       } catch (smsErr) {
         console.error('Lead update SMS failed:', smsErr instanceof Error ? smsErr.message : smsErr)

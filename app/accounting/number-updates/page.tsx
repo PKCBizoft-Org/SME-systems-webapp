@@ -9,6 +9,7 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 // Same look as Payment verification and Plan changes.
 import styles from "../verification/verification.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Match = { id: string; customer_name: string | null; mobile_number: string | null; area: string | null };
 type NumberRequest = {
@@ -65,7 +66,7 @@ export default function NumberUpdatesPage() {
       if (!response.ok) throw new Error(body?.error || "Could not load the requests.");
       setRows(body.rows || []);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Could not load the requests.");
+      setLoadError(err instanceof Error ? friendlyError(err) : "Could not load the requests.");
     } finally {
       setLoading(false);
       setRefreshing(false);

@@ -2,26 +2,34 @@
 import type { ReactNode } from "react";
 import styles from "./legal.module.css";
 import { SiteNav } from "./SiteNav";
+import { PublicFooter } from "./PublicFooter";
+import { SUPPORT } from "@/lib/contact";
 
 export const LEGAL_UPDATED = "November 3, 2026";
-export const CONTACT_EMAIL = "pkc.netlink.biz@gmail.com";
+export const CONTACT_EMAIL = SUPPORT.email;
 
+// BIZOFT's own terms first, then PKC NetLink's customer terms (the app opens those).
 const LINKS = [
-  { href: "/terms", label: "Terms" },
-  { href: "/privacy", label: "Privacy" },
+  { href: "/business-terms", label: "Terms of Service" },
+  { href: "/business-privacy", label: "Privacy Notice" },
   { href: "/cookies", label: "Cookies" },
-  { href: "/guide", label: "How to use the app" },
+  { href: "/terms", label: "Customer terms" },
+  { href: "/privacy", label: "Customer privacy" },
+  { href: "/guide", label: "User guide" },
 ];
 
 export function LegalLayout({
   kicker,
   title,
   current,
+  updated = LEGAL_UPDATED,
   children,
 }: {
   kicker: string;
   title: string;
   current: string;
+  /** The page's own "Last updated" date; the legal pages share LEGAL_UPDATED. */
+  updated?: string;
   children: ReactNode;
 }) {
   return (
@@ -37,7 +45,7 @@ export function LegalLayout({
         </nav>
         <div className={styles.kicker}>{kicker}</div>
         <h1 className={styles.title}>{title}</h1>
-        <div className={styles.updated}>Last updated {LEGAL_UPDATED}</div>
+        <div className={styles.updated}>Last updated {updated}</div>
         {children}
         <div className={styles.foot}>
           Questions? Write to{" "}
@@ -47,6 +55,7 @@ export function LegalLayout({
           .
         </div>
       </div>
+      <PublicFooter />
     </main>
   );
 }

@@ -16,6 +16,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabaseClient";
 import AdminReferrerBox from "@/app/components/AdminReferrerBox";
+import RouterLinePanel from "@/app/components/RouterLinePanel";
 import LinesBox from "./LinesBox";
 import { adminDelete } from "@/lib/adminDelete";
 import { ClientMaterials } from "../../components/ClientMaterials";
@@ -24,6 +25,8 @@ import { planLabel, usePlanCatalog } from "@/lib/plans";
 import { openJobReport, type ReportCostLine } from "@/lib/jobReport";
 import { signatureImage } from "@/lib/signatureImage";
 import { useBusinessName } from "@/app/components/useBusinessName";
+import { friendlyError } from "@/lib/friendlyError";
+import { appAlert, appConfirm } from "@/app/components/AppDialog";
 
 // Leaflet is loaded from a CDN at runtime and ships no bundled types.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -43,6 +46,7 @@ type Client = {
   disconnection_flag?: boolean | null;
   account_id: string;
   mobile_number: string;
+  email?: string | null;
   pppoe_name: string;
   map_location: string;
   technicians: string;
@@ -177,7 +181,7 @@ const statusClass = (value?: string | null) => {
   return "warn";
 };
 
-type ClientTab = "details" | "location" | "field" | "materials" | "billing" | "activity";
+type ClientTab = "details" | "location" | "field" | "materials" | "billing" | "activity" | "network";
 
 const SECTION_TAB: Record<string, ClientTab> = {
   "location-section": "location",
@@ -234,6 +238,9 @@ export default function ClientDetailPage() {
   });
   const saveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const [fieldSaveStatus, setFieldSaveStatus] = useState<Record<string, SaveStatus>>({});
+  // Show the selected application plan while installation is pending.
+  const [appliedPlan, setAppliedPlan] = useState<string | null>(null);
+  const [planNames, setPlanNames] = useState<string[]>([]);
   const [lightboxPhoto, setLightboxPhoto] = useState<{
     url: string;
     alt: string;
@@ -363,13 +370,47 @@ export default function ClientDetailPage() {
         .single();
       if (clientError) {
         if (mounted) {
-          setError(clientError.message);
+          setError(friendlyError(clientError));
           setLoading(false);
         }
         return;
       }
       if (!mounted) return;
       setClient(clientData as Client);
+      // Plan catalog for the admin override, and the plan the customer applied for.
+      const tenantId = (clientData as { tenant_id?: string }).tenant_id;
+      void (async () => {
+        const [{ data: planRows }, { data: srRows }] = await Promise.all([
+          supabase
+            .from("internet_plans")
+            .select("plan_name")
+            .eq("tenant_id", tenantId ?? "")
+            .eq("active", true)
+            .order("plan_name"),
+          supabase
+            .from("service_requests")
+            .select("requested_plan, status, created_at")
+            .eq("client_id", id)
+            .eq("request_type", "plan_change")
+            .order("created_at", { ascending: false })
+            .limit(5),
+        ]);
+        if (!mounted) return;
+        setPlanNames(
+          Array.from(
+            new Set(
+              ((planRows ?? []) as { plan_name: string | null }[])
+                .map((r) => r.plan_name)
+                .filter((n): n is string => !!n),
+            ),
+          ),
+        );
+        const applied = ((srRows ?? []) as { requested_plan: string | null; status: string | null }[])
+          .filter((r) => !['cancelled', 'canceled', 'rejected', 'withdrawn'].includes((r.status ?? '').toLowerCase()))
+          .map((r) => r.requested_plan)
+          .find((p): p is string => !!p && p.trim() !== "");
+        setAppliedPlan(applied ?? null);
+      })();
       setLocationForm({
         map_location: clientData.map_location || "",
         latitude:
@@ -422,14 +463,29 @@ export default function ClientDetailPage() {
       setFieldSaveStatus((current) => ({ ...current, [field]: "saving" }));
 
       const supabase = createClient();
-      const { data: userData } = await supabase.auth.getUser();
-      const actorEmail = userData.user?.email || null;
-      const changedAtStarted = new Date().toISOString();
 
-      const { error: saveError } = await supabase
-        .from("clients")
-        .update({ [field]: value })
-        .eq("id", id);
+      // Email goes through the server: it is also the customer's app sign-in.
+      let saveError: { message: string } | null = null;
+      if (field === "email") {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const response = await fetch("/api/admin/customer-email", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${sessionData.session?.access_token ?? ""}`,
+          },
+          body: JSON.stringify({ clientId: id, email: value ?? "" }),
+        }).catch(() => null);
+        const result = response ? await response.json().catch(() => ({})) : {};
+        if (!response) saveError = { message: "No connection. Try again." };
+        else if (!response.ok) saveError = { message: result?.error || "Could not save the email." };
+      } else {
+        const { error } = await supabase
+          .from("clients")
+          .update({ [field]: value })
+          .eq("id", id);
+        saveError = error;
+      }
 
       if (saveError) {
         setClient((current) =>
@@ -452,30 +508,7 @@ export default function ClientDetailPage() {
         setFieldSaveStatus((current) => ({ ...current, [field]: "idle" }));
       }, 1800);
 
-      // Prefer the database audit trigger. If the project does not have one,
-      // create a client-side fallback record with the currently signed-in email.
-      if (actorEmail) {
-        const { data: recentAudit } = await supabase
-          .from("audit_log")
-          .select("*")
-          .eq("client_id", id)
-          .eq("field_name", String(field))
-          .gte("changed_at", changedAtStarted)
-          .limit(1);
-
-        if (!recentAudit?.length) {
-          await supabase.from("audit_log").insert({
-            client_id: id,
-            changed_by_email: actorEmail,
-            field_name: String(field),
-            old_value:
-              previousValue == null ? null : String(previousValue),
-            new_value: value == null ? null : String(value),
-            changed_at: new Date().toISOString(),
-          });
-        }
-      }
-
+      // The database recorded the change (log_client_changes): show it.
       const { data: freshAudit } = await supabase
         .from("audit_log")
         .select("*")
@@ -578,9 +611,6 @@ export default function ClientDetailPage() {
       }));
 
       const supabase = createClient();
-      const { data: userData } = await supabase.auth.getUser();
-      const actorEmail = userData.user?.email || null;
-      const changedAtStarted = new Date().toISOString();
 
       const { error: saveError } = await supabase
         .from("clients")
@@ -603,7 +633,7 @@ export default function ClientDetailPage() {
           latitude: "error",
           longitude: "error",
         }));
-        setNotice(`Could not save map pin: ${saveError.message}`);
+        setNotice(`Could not save map pin: ${friendlyError(saveError)}`);
         return;
       }
 
@@ -619,26 +649,6 @@ export default function ClientDetailPage() {
           longitude: "idle",
         }));
       }, 1800);
-
-      if (actorEmail) {
-        const { data: recentAudit } = await supabase
-          .from("audit_log")
-          .select("*")
-          .eq("client_id", id)
-          .gte("changed_at", changedAtStarted)
-          .limit(1);
-
-        if (!recentAudit?.length) {
-          await supabase.from("audit_log").insert({
-            client_id: id,
-            changed_by_email: actorEmail,
-            field_name: "latitude / longitude",
-            old_value: `${oldLatitude ?? "—"}, ${oldLongitude ?? "—"}`,
-            new_value: `${latitude}, ${longitude}`,
-            changed_at: new Date().toISOString(),
-          });
-        }
-      }
 
       const { data: freshAudit } = await supabase
         .from("audit_log")
@@ -971,12 +981,12 @@ export default function ClientDetailPage() {
 
   // A technician reported "Cannot be installed"; once it is possible, the admin reopens it.
   const reopenHeld = async (repair: Repair) => {
-    if (!window.confirm("Reopen this installation? It goes back to the technicians' Open jobs and they get a notice.")) return;
+    if (!(await appConfirm("It goes back to the technicians' Open jobs and they get a notice.", { title: "Reopen this installation?", yes: "Reopen" }))) return;
     setDeletingId(repair.id);
     const { error: reopenError } = await createClient().rpc("reopen_held_job", { p_repair: repair.id });
     setDeletingId(null);
     if (reopenError) {
-      setError(reopenError.message);
+      setError(friendlyError(reopenError));
       return;
     }
     setRepairs((p) => p.map((x) => (x.id === repair.id ? { ...x, status: "Pending" } : x)));
@@ -1003,10 +1013,11 @@ export default function ClientDetailPage() {
       id: client.id,
       title: `Remove ${client.account_id ?? "this customer"}?`,
       message:
-        "If this record has no bills or payments (for example a duplicate), it is deleted for good. Otherwise it is removed: hidden from lists, billing stops, and its history is kept so an admin can restore it.",
+        "If this record has no bills or payments (for example a duplicate), it is deleted for good. Otherwise it is removed: hidden from lists, billing stops, and its history is kept so an admin can restore it. The registered email is freed so it can be used to sign up again (unless the same login has another active line).",
       confirmLabel: "Remove",
     });
     if (!done) return;
+    if (done.emailFreed) await appAlert(`${done.emailFreed} is free again. It can be used to sign up.`, { title: "Customer removed" });
     if (done.result === "deleted") router.push("/clients");
     else window.location.reload();
   };
@@ -1016,9 +1027,11 @@ export default function ClientDetailPage() {
       kind: "restore_customer",
       id: client.id,
       title: `Restore ${client.account_id ?? "this customer"}?`,
-      message: "The customer shows in lists again. Their status stays Terminated / Inactive until you change it.",
+      message: "The customer shows in lists again. Their status stays Terminated / Inactive until you change it. If their email was freed, it is given back unless someone signed up with it since.",
       confirmLabel: "Restore",
     });
+    if (done?.loginBack === "email_taken")
+      await appAlert("Their old email is now used by another account. Set a new email for this customer under Email.", { title: "Restored" });
     if (done) window.location.reload();
   };
 
@@ -1327,8 +1340,9 @@ export default function ClientDetailPage() {
               ["materials", "Materials", 0],
               ["billing", "Billing", billing.length + payments.length],
               ["activity", "Activity", auditLogs.length],
+              ["network", "Network", 0],
             ] as [ClientTab, string, number][]
-          ).filter(([key]) => !techOnly || key !== "billing").map(([key, label, count]) => (
+          ).filter(([key]) => (!techOnly || key !== "billing") && (key !== "network" || isAdmin)).map(([key, label, count]) => (
             <button
               key={key}
               type="button"
@@ -1342,6 +1356,15 @@ export default function ClientDetailPage() {
             </button>
           ))}
         </nav>
+
+        {tab === "network" && isAdmin && (
+        <section className="panel tabPane">
+          <div className="sectionHeader">
+            <h2>Network line</h2>
+          </div>
+          <RouterLinePanel clientId={client.id} tenantId={client.tenant_id ?? null} />
+        </section>
+        )}
 
         {tab === "details" && (
         <section className="contentGrid tabPane">
@@ -1371,17 +1394,32 @@ export default function ClientDetailPage() {
                 saveStatus={fieldSaveStatus.mobile_number}
                 onChange={(value) => saveClientField("mobile_number", value)}
               />
+              {isAdmin ? (
+                <EditableField
+                  label="Email"
+                  value={client.email ?? ""}
+                  inputMode="email"
+                  saveStatus={fieldSaveStatus.email}
+                  onChange={(value) => saveClientField("email", value.trim().toLowerCase() || null)}
+                />
+              ) : (
+                <ReadOnlyFields.Provider value={true}>
+                  <EditableField label="Email" value={client.email ?? ""} onChange={() => {}} />
+                </ReadOnlyFields.Provider>
+              )}
               <EditableField
                 label="Service Area"
                 value={client.area}
                 saveStatus={fieldSaveStatus.area}
                 onChange={(value) => saveClientField("area", value)}
               />
-              <EditableField
-                label="Service Plan"
-                value={client.plan_name}
+              <PlanField
+                current={client.plan_name}
+                applied={appliedPlan}
+                isAdmin={isAdmin}
+                plans={planNames}
                 saveStatus={fieldSaveStatus.plan_name}
-                onChange={(value) => saveClientField("plan_name", value)}
+                onSet={(value) => saveClientField("plan_name", value)}
               />
               <EditableField
                 label="PPPoE Username"
@@ -1444,7 +1482,7 @@ export default function ClientDetailPage() {
             <div className="locationToolCard">
               <div className="toolIcon">◎</div>
               <div className="toolCopy">
-                <b>Customer Service Area</b>
+                <b>Service area</b>
                 <small>
                   Automatically geocoded from this customer&apos;s Service Area.
                   The admin&apos;s browser location is never used.
@@ -1468,7 +1506,7 @@ export default function ClientDetailPage() {
             <div className="locationToolCard">
               <div className="toolIcon">⌖</div>
               <div className="toolCopy">
-                <b>Exact Customer Coordinates</b>
+                <b>Exact location (map pin)</b>
                 <small>
                   The map marker uses the latitude and longitude saved on this
                   customer&apos;s record, not the admin&apos;s current location.
@@ -1555,7 +1593,7 @@ export default function ClientDetailPage() {
                 <input
                   value={client.area || ""}
                   onChange={(e) => saveClientField("area", e.target.value)}
-                  placeholder="Barangay, town (e.g. Tagnanan, Mabini)"
+                  placeholder="Barangay and town"
                 />
                 <small className="fieldHint">
                   Barangay and town only: the map cannot find a purok. Keep the purok in the
@@ -1604,7 +1642,7 @@ export default function ClientDetailPage() {
                 </div>
               </div>
               <div className="autosaveNote">
-                <span>●</span> Changes are prepared automatically, then confirmed before Supabase saves them.
+                <span>●</span> Changes are checked first and saved only when you confirm.
               </div>
             </form>
           </div>
@@ -2283,10 +2321,10 @@ function LeafletCustomerMap({
         if (servicePoint) {
           points.push(servicePoint);
           leaflet
-            .marker(servicePoint, { icon: areaIcon, title: "Customer Service Area" })
+            .marker(servicePoint, { icon: areaIcon, title: "Service area" })
             .addTo(map)
             .bindPopup(
-              `<strong>Customer Service Area</strong><br/><span>${escapeHtml(serviceArea?.formattedAddress || "Service area")}</span>`,
+              `<strong>Service area</strong><br/><span>${escapeHtml(serviceArea?.formattedAddress || "Service area")}</span>`,
             );
         }
 
@@ -2361,6 +2399,92 @@ function PanelHeader({
 // Technicians may only change installation status and location (the database
 // enforces this), so for them the detail fields are shown read-only.
 const ReadOnlyFields = createContext(false);
+
+// Show the plan selected in the customer's submitted application immediately.
+// An admin can change it when needed.
+function PlanField({
+  current,
+  applied,
+  isAdmin,
+  plans,
+  saveStatus,
+  onSet,
+}: {
+  current?: string | null;
+  applied?: string | null;
+  isAdmin: boolean;
+  plans: string[];
+  saveStatus?: SaveStatus;
+  onSet: (value: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const options = Array.from(new Set([...(current ? [current] : []), ...(applied ? [applied] : []), ...plans]));
+  return (
+    <label className="editableField">
+      <span>Service Plan</span>
+      <div className="editableInputWrap">
+        {editing ? (
+          <select
+            autoFocus
+            value={current || applied || ""}
+            onChange={(e) => {
+              if (e.target.value) onSet(e.target.value);
+              setEditing(false);
+            }}
+            onBlur={() => setEditing(false)}
+            aria-label="Service Plan"
+          >
+            <option value="">Select plan…</option>
+            {options.map((p) => (
+              <option key={p} value={p}>
+                {planLabel(p)}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            value={current ? planLabel(current) : applied ? `Applied for ${planLabel(applied)}` : ""}
+            placeholder="No plan selected in the app yet"
+            aria-label="Service Plan"
+            readOnly
+          />
+        )}
+        {saveStatus && saveStatus !== "idle" && (
+          <em className={saveStatus}>
+            {saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved" : "Failed"}
+          </em>
+        )}
+      </div>
+      <small>
+        {current
+          ? "Selected service plan for this line."
+          : applied
+            ? `Customer applied for ${planLabel(applied)}. Set the line plan before provisioning.`
+            : "The selected plan appears here when the customer submits an application."}
+        {isAdmin && !editing && (
+          <>
+            {" · "}
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              style={{
+                background: "none",
+                border: 0,
+                padding: 0,
+                font: "inherit",
+                color: "inherit",
+                textDecoration: "underline",
+                cursor: "pointer",
+              }}
+            >
+              {current ? "Change plan (admin)" : "Set plan (admin)"}
+            </button>
+          </>
+        )}
+      </small>
+    </label>
+  );
+}
 
 function EditableField({
   label,

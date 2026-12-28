@@ -4,7 +4,7 @@
   width: min(1180px, 100%);
 }
 
-/* Wide, not long: on a 1366x768 laptop the whole form fits one screen (three columns side by side). */
+/* Wide, not long: on a 1366x768 laptop the whole form fits one screen (your details and address side by side). */
 .main {
   padding: 22px 16px;
 }
@@ -46,7 +46,7 @@
 
 .cols {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.35fr;
+  grid-template-columns: 1fr 1.35fr;
   gap: 0;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -92,15 +92,6 @@
   .cols {
     grid-template-columns: 1fr 1fr;
   }
-  .cols > .section:last-child {
-    grid-column: 1 / -1;
-    padding: 20px 0 22px;
-    border-left: 0;
-    border-top: 1px solid var(--line);
-  }
-  .cols > .section:nth-child(2) {
-    padding-right: 0;
-  }
 }
 
 @media (max-width: 680px) {
@@ -108,8 +99,7 @@
   .bottom {
     grid-template-columns: 1fr;
   }
-  .cols > .section,
-  .cols > .section:nth-child(2) {
+  .cols > .section {
     padding: 20px 0;
     border-left: 0;
   }

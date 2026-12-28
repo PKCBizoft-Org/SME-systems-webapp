@@ -4,10 +4,12 @@ import { FormEvent, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabaseClient'
 import { passwordWarning } from '@/lib/passwordStrength'
+import { LEAKED_PASSWORD_MESSAGE, isLeakedPassword } from '@/lib/pwnedPassword'
 import { StaffHeader } from '../components/StaffHeader'
 import { PkcLoader } from '../components/PkcLoader'
 import { StaffReferralBox } from '../components/StaffReferralBox'
 import { useBusinessName } from "@/app/components/useBusinessName";
+import { friendlyError } from "@/lib/friendlyError";
 
 // Staff account page: change the password to one that is more comfortable, or
 // simply keep the current one. (Customers and technicians do the same in the app.)
@@ -69,11 +71,16 @@ export default function AccountPage() {
     }
 
     setSaving(true)
+    if (await isLeakedPassword(password)) {
+      setSaving(false)
+      setError(LEAKED_PASSWORD_MESSAGE)
+      return
+    }
     const { error: updateError } = await supabase.auth.updateUser({ password })
     setSaving(false)
 
     if (updateError) {
-      setError(updateError.message)
+      setError(friendlyError(updateError))
       return
     }
     setPassword('')

@@ -6,6 +6,8 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import { useInsightsAccess } from "../useInsightsAccess";
 import styles from "../../accounting/reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
+import { appConfirm } from "@/app/components/AppDialog";
 
 type Outage = {
   id: string;
@@ -40,7 +42,7 @@ export default function OutagesPage() {
 
   const load = useCallback(async () => {
     const { data, error: rpcError } = await supabase.rpc("list_outages");
-    if (rpcError) setError(rpcError.message);
+    if (rpcError) setError(friendlyError(rpcError));
     else setOutages((data || []) as Outage[]);
   }, []);
 
@@ -66,7 +68,7 @@ export default function OutagesPage() {
     });
     setBusy(false);
     if (rpcError) {
-      setError(rpcError.message);
+      setError(friendlyError(rpcError));
       return;
     }
     const result = data as { notified: number };
@@ -79,13 +81,13 @@ export default function OutagesPage() {
   }
 
   async function resolve(outage: Outage) {
-    if (!window.confirm(`Mark "${outage.title}" as resolved? Customers in the area will be told service is back.`)) return;
+    if (!(await appConfirm(`Customers in the area of “${outage.title}” will be told service is back.`, { title: "Mark as resolved?", yes: "Mark resolved" }))) return;
     setResolving(outage.id);
     setError("");
     setNotice("");
     const { error: rpcError } = await supabase.rpc("resolve_outage", { p_id: outage.id });
     setResolving(null);
-    if (rpcError) setError(rpcError.message);
+    if (rpcError) setError(friendlyError(rpcError));
     else {
       setNotice("Marked as resolved. Customers were told service is back.");
       await load();

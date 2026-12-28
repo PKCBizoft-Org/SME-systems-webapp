@@ -6,6 +6,8 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { BarcodeScanner, findByCode } from "../../inventory/BarcodeScanner";
 import { useInsightsAccess } from "../useInsightsAccess";
 import styles from "../../accounting/reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
+import { appConfirm } from "@/app/components/AppDialog";
 
 type AuditStatus = "counting" | "review" | "approved" | "cancelled";
 type Summary = {
@@ -82,7 +84,7 @@ export default function StockAuditPage() {
 
   const loadList = useCallback(async () => {
     const { data, error: rpcError } = await supabase.rpc("audit_list");
-    if (rpcError) return setError(rpcError.message);
+    if (rpcError) return setError(friendlyError(rpcError));
     const list = (data || []) as Summary[];
     setAudits(list);
     setOpenId((current) => current ?? list.find((a) => a.status === "counting" || a.status === "review")?.id ?? null);
@@ -90,7 +92,7 @@ export default function StockAuditPage() {
 
   const loadDetail = useCallback(async (id: string) => {
     const { data, error: rpcError } = await supabase.rpc("audit_detail", { p_audit: id });
-    if (rpcError) return setError(rpcError.message);
+    if (rpcError) return setError(friendlyError(rpcError));
     const d = data as Detail;
     const n = (v: number | null) => (v == null ? null : Number(v));
     setDetail({
@@ -134,7 +136,7 @@ export default function StockAuditPage() {
     const { error: rpcError, data } = await work();
     setBusy(false);
     if (rpcError) {
-      setError(rpcError.message);
+      setError(friendlyError(rpcError));
       return null;
     }
     if (message) setNotice(message);
@@ -171,12 +173,12 @@ export default function StockAuditPage() {
   }
 
   async function advance(action: "submit" | "approve" | "cancel") {
-    const confirmText = {
-      submit: "Submit the count for review? Counting closes and the differences will show.",
-      approve: "Approve this audit? Every difference is posted to the stock as an adjustment.",
-      cancel: "Cancel this audit? The counts are thrown away.",
+    const question = {
+      submit: { title: "Submit the count for review?", message: "Counting closes and the differences will show.", yes: "Submit" },
+      approve: { title: "Approve this audit?", message: "Every difference is posted to the stock as an adjustment.", yes: "Approve" },
+      cancel: { title: "Cancel this audit?", message: "The counts are thrown away.", yes: "Cancel audit" },
     }[action];
-    if (!window.confirm(confirmText)) return;
+    if (!(await appConfirm(question.message, { title: question.title, yes: question.yes, no: action === "cancel" ? "Keep counting" : "Cancel", danger: action === "cancel" }))) return;
     const ok = await run(
       () => supabase.rpc("audit_advance", { p_audit: openId, p_action: action }),
       action === "approve" ? "Audit approved. Stock adjusted." : action === "submit" ? "Submitted. Recount the lines marked ⚠." : "Audit cancelled.",

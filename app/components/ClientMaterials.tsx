@@ -33,10 +33,12 @@ export function ClientMaterials({ clientId }: { clientId: string }) {
 
   useEffect(() => {
     let active = true;
+    // A movement points at two items (the one used and the one it replaced), so the link has to be named:
+    // without it the database refuses the question and this panel stayed hidden.
     supabase
       .from("inventory_movements")
       .select(
-        "id, movement_type, quantity_change, reference, notes, created_by_email, created_at, inventory_items(name, unit, unit_cost)",
+        "id, movement_type, quantity_change, reference, notes, created_by_email, created_at, inventory_items!inventory_movements_item_id_fkey(name, unit, unit_cost)",
       )
       .eq("client_id", clientId)
       .order("created_at", { ascending: false })

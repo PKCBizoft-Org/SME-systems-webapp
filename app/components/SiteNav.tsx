@@ -8,6 +8,7 @@ import styles from "./site-nav.module.css";
 // Plain <a> on purpose, same as the other public pages. Same links, same order as the home page.
 export const NAV_LINKS = [
   { href: "/#systems", label: "Systems" },
+  { href: "/#plans", label: "Plans" },
   { href: "/who-we-are", label: "Who we are" },
   { href: "/#contact", label: "Contact" },
 ];
@@ -23,7 +24,7 @@ export function SiteNav({ current }: { current?: string }) {
   }, [open]);
 
   return (
-    <header className={styles.header}>
+    <header className={styles.header} data-public-page="">
       <nav className={styles.nav} aria-label="Primary navigation">
         <a className={styles.brand} href="/" aria-label="PKC BIZOFT home">
           <img src="/pkc-logo.webp" alt="" width={32} height={32} />

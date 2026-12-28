@@ -28,7 +28,7 @@ await applyMigrations(db, [
   '20261212100000_feature_gating.sql',
   '20261212110000_plan_followups.sql',
   '20261211210000_stockman_role.sql',
-  '20261214090000_hr_setup.sql',
+  '20261228100000_hr_setup.sql',
 ])
 await seed(db)
 

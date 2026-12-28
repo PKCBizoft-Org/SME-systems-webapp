@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { friendlyError } from '@/lib/friendlyError'
 import { StaffHeader } from '../components/StaffHeader'
 import { StaffMotion } from '../components/StaffMotion'
 import { useRouter } from 'next/navigation'
@@ -147,6 +148,8 @@ export default function ClientsPage() {
   const router = useRouter()
 
   const [clients, setClients] = useState<Client[]>([])
+  // Customers with a bill that is overdue (marked Overdue, or unpaid past its due date).
+  const [overdueIds, setOverdueIds] = useState<Set<string>>(() => new Set())
   const lineCounts = useMemo(() => {
     const m = new Map<string, number>()
     for (const c of clients) m.set(lineGroup(c), (m.get(lineGroup(c)) || 0) + 1)
@@ -219,9 +222,7 @@ export default function ClientsPage() {
           .eq('user_id', session.user.id)
 
         if (membershipError) {
-          throw new Error(
-            `Unable to load tenant access: ${membershipError.message || 'Unknown error'}`,
-          )
+          throw new Error(friendlyError(membershipError, 'Could not check your access. Please try again.'))
         }
 
         const tenantIds = Array.from(
@@ -262,18 +263,26 @@ export default function ClientsPage() {
           }
 
           console.error('Clients fetch error:', details)
-          throw new Error(
-            [
-              `Supabase error${clientsError.code ? ` (${clientsError.code})` : ''}: ${clientsError.message || 'Unknown error'}`,
-              clientsError.details ? `Details: ${clientsError.details}` : '',
-              clientsError.hint ? `Hint: ${clientsError.hint}` : '',
-            ]
-              .filter(Boolean)
-              .join('\n'),
-          )
+          throw new Error(friendlyError(clientsError, 'The customer list could not be loaded. Please try again.'))
         }
 
         setClients((data as Client[]) || [])
+
+        // Overdue = a bill marked Overdue by the billing run, or still unpaid after its due date.
+        const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })
+        const { data: overdueBills } = await supabase
+          .from('billing')
+          .select('client_id')
+          .in('tenant_id', tenantIds)
+          .or(`status.eq.Overdue,and(status.eq.Unpaid,due_date.lt.${today})`)
+          .limit(10000)
+        setOverdueIds(
+          new Set(
+            (overdueBills || [])
+              .map((bill) => bill.client_id as string | null)
+              .filter((id): id is string => Boolean(id)),
+          ),
+        )
       } catch (err) {
         const errorMessage =
           err instanceof Error
@@ -449,9 +458,10 @@ export default function ClientsPage() {
     (client) => String(client.account_status || '').toLowerCase() === 'active',
   ).length
 
-  const overdueClients = filteredClients.filter(
-    (client) => String(client.account_status || '').toLowerCase() === 'overdue',
-  ).length
+  const overdueClients = filteredClients.filter((client) => overdueIds.has(client.id)).length
+
+  // Exporting the whole customer list (names, numbers, addresses) is for the office, not field staff.
+  const canExport = staffRoles.some((role) => role === 'admin' || role === 'accounting')
 
   const updateFilter = (key: keyof Filters, value: string) => {
     setFilters((current) => ({ ...current, [key]: value }))
@@ -584,8 +594,8 @@ export default function ClientsPage() {
           <div className="loadingBanner">
             <div className="loadingOrb" />
             <div>
-              <div className="loadingTitle">Loading Client Directory</div>
-              <div className="loadingText">Establishing secure Supabase session...</div>
+              <div className="loadingTitle">Loading customers</div>
+              <div className="loadingText">Getting the latest customer records…</div>
             </div>
           </div>
 
@@ -646,7 +656,7 @@ export default function ClientsPage() {
               {businessName.toUpperCase()} / OPERATIONS
             </div>
 
-            <h1>Client Directory</h1>
+            <h1>Customer list</h1>
 
             <p className="subtitle">
               Customer records, plans and account status.
@@ -677,16 +687,20 @@ export default function ClientsPage() {
 
         <div className="statsGrid">
           <div className="statCard">
-            <div className="statIcon">👥</div>
+            <div className="statIcon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="8" r="3.2" /><path d="M3.5 19a5.5 5.5 0 0 1 11 0" /><circle cx="17" cy="9" r="2.6" /><path d="M15.5 14.2A4.6 4.6 0 0 1 21 18.5" /></svg>
+            </div>
             <div>
-              <div className="statLabel">CLIENTS</div>
+              <div className="statLabel">CUSTOMERS</div>
               <div className="statValue"><CountUp value={filteredClients.length} /></div>
               <div className="statHint">{clients.length} total records</div>
             </div>
           </div>
 
           <div className="statCard">
-            <div className="statIcon">✓</div>
+            <div className="statIcon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8.5" /><path d="m8.3 12.2 2.5 2.5 5-5.2" /></svg>
+            </div>
             <div>
               <div className="statLabel">ACTIVE</div>
               <div className="statValue"><CountUp value={activeClients} /></div>
@@ -695,11 +709,13 @@ export default function ClientsPage() {
           </div>
 
           <div className="statCard">
-            <div className="statIcon">!</div>
+            <div className="statIcon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5v5.2" /><path d="M12 16.2h.01" /></svg>
+            </div>
             <div>
               <div className="statLabel">OVERDUE</div>
               <div className="statValue"><CountUp value={overdueClients} /></div>
-              <div className="statHint">Needs attention</div>
+              <div className="statHint">Unpaid after the due date</div>
             </div>
           </div>
         </div>
@@ -712,7 +728,7 @@ export default function ClientsPage() {
           <div className="filterHeader">
             <div>
               <div className="filterTitle">
-                🔎 Client Filters
+                Filters
               </div>
 
               <div className="filterSubtext">
@@ -754,7 +770,7 @@ export default function ClientsPage() {
 
               <label className="field fieldWide">
                 <span className="fieldLabel">
-                  🔎 Customer name
+                  Customer name
                 </span>
 
                 <input
@@ -774,7 +790,7 @@ export default function ClientsPage() {
 
               <label className="field">
                 <span className="fieldLabel">
-                  📍 Area
+                  Area
                 </span>
 
                 <select
@@ -808,7 +824,7 @@ export default function ClientsPage() {
 
               <label className="field">
                 <span className="fieldLabel">
-                  📡 Plan
+                  Plan
                 </span>
 
                 <select
@@ -839,7 +855,7 @@ export default function ClientsPage() {
 
               <label className="field">
                 <span className="fieldLabel">
-                  🟢 Installation status
+                  Installation status
                 </span>
 
                 <select
@@ -872,7 +888,7 @@ export default function ClientsPage() {
 
               <label className="field">
                 <span className="fieldLabel">
-                  💰 Account status
+                  Account status
                 </span>
 
                 <select
@@ -924,7 +940,7 @@ export default function ClientsPage() {
 
               <label className="field">
                 <span className="fieldLabel">
-                  📅 Install date from
+                  Install date from
                 </span>
 
                 <input
@@ -943,7 +959,7 @@ export default function ClientsPage() {
 
               <label className="field">
                 <span className="fieldLabel">
-                  📅 Install date to
+                  Install date to
                 </span>
 
                 <input
@@ -1020,23 +1036,21 @@ export default function ClientsPage() {
           <div className="tableHeader">
             <div>
               <div className="tableTitle">
-                Customer Records
+                Customer records
               </div>
 
               <div className="tableSubtitle">
-                Showing <strong>{pageStart}–{pageEnd}</strong> of <strong>{sortedClients.length}</strong> matching clients
+                Showing <strong>{pageStart}–{pageEnd}</strong> of <strong>{sortedClients.length}</strong> matching customers
                 {selectedIds.length > 0 && <> · <strong>{selectedIds.length}</strong> selected</>}
               </div>
             </div>
 
             <div className="tableHeaderActions">
-              <button type="button" className="exportButton" onClick={exportClients}>
-                Export CSV{selectedIds.length > 0 ? ' selected' : ''}
-              </button>
-              <div className="connectionStatus">
-                <span className="connectionDot" />
-                Supabase connected
-              </div>
+              {canExport ? (
+                <button type="button" className="exportButton" onClick={exportClients}>
+                  Export CSV{selectedIds.length > 0 ? ' (selected)' : ''}
+                </button>
+              ) : null}
             </div>
           </div>
 
@@ -1215,20 +1229,12 @@ export default function ClientsPage() {
           <div>
             <span className="footerOnline">
               <span className="footerDot" />
-              Supabase session connected
-            </span>
-
-            <span className="footerDivider">
-              /
-            </span>
-
-            <span>
-              {userEmail || 'Authenticated user'}
+              Signed in{userEmail ? ` as ${userEmail}` : ''}
             </span>
           </div>
 
           <div>
-            {businessName} Client Operations
+            {businessName} · Powered by BIZOFT
           </div>
         </footer>
       </section>

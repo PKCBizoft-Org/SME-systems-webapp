@@ -7,6 +7,7 @@ import { signatureImage } from "@/lib/signatureImage";
 import { StaffHeader } from "../../components/StaffHeader";
 import { useInsightsAccess } from "../useInsightsAccess";
 import styles from "../../accounting/reports/reports.module.css";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Job = {
   id: string;
@@ -60,7 +61,7 @@ export default function JobReportsPage() {
         .limit(300);
       if (cancelled) return;
       if (jobError) {
-        setError(jobError.message);
+        setError(friendlyError(jobError));
         setLoading(false);
         return;
       }
@@ -73,18 +74,28 @@ export default function JobReportsPage() {
           : Promise.resolve({ data: [], error: null }),
         clientIds.length ? supabase.from("clients").select("id, customer_name").in("id", clientIds) : Promise.resolve({ data: [], error: null }),
       ]);
-      const rows = (photoRes.data || []) as Photo[];
-      const signed = await Promise.all(
-        rows.map(async (photo) => {
-          const { data } = await supabase.storage.from(BUCKET).createSignedUrl(photo.storage_path, 60 * 60);
-          return { ...photo, url: photo.photo_type === "signature" ? await signatureImage(data?.signedUrl) : data?.signedUrl };
-        }),
-      );
       if (cancelled) return;
+      // Show the jobs right away; the photos and signatures fill in as their links arrive.
       setJobs(list);
-      setPhotos(signed);
       setNames(new Map(((clientRes.data || []) as { id: string; customer_name: string | null }[]).map((c) => [c.id, c.customer_name || "Customer"])));
       setLoading(false);
+      const rows = (photoRes.data || []) as Photo[];
+      try {
+        // All links in one request: one request per photo held up every other page for seconds.
+        const { data: links } = rows.length
+          ? await supabase.storage.from(BUCKET).createSignedUrls(rows.map((photo) => photo.storage_path), 60 * 60)
+          : { data: [] };
+        const urlOf = new Map((links || []).map((link) => [link.path, link.signedUrl || undefined]));
+        const signed = await Promise.all(
+          rows.map(async (photo) => {
+            const url = urlOf.get(photo.storage_path);
+            return { ...photo, url: photo.photo_type === "signature" ? await signatureImage(url).catch(() => url) : url };
+          }),
+        );
+        if (!cancelled) setPhotos(signed);
+      } catch {
+        if (!cancelled) setPhotos(rows);
+      }
     }
     void load();
     return () => {
@@ -170,7 +181,7 @@ export default function JobReportsPage() {
                   {formatDate(job.repair_date)}
                 </span>
               </h2>
-              <p className={styles.muted} style={{ margin: "4px 0 10px" }}>
+              <p className={styles.muted} style={{ marginTop: 4, marginBottom: 10 }}>
                 {job.problem_description}
                 {job.resolution ? ` — Done: ${job.resolution}` : ""}
               </p>
@@ -196,7 +207,7 @@ export default function JobReportsPage() {
                               aria-label={`Open ${label}`}
                             >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={p.url} alt={label} style={{ width: "100%", height: "100%", objectFit: kind === "signature" ? "contain" : "cover" }} />
+                              <img src={p.url} alt={label} loading="lazy" style={{ width: "100%", height: "100%", objectFit: kind === "signature" ? "contain" : "cover" }} />
                               {/* Picked from the phone's gallery, not taken on the spot: it may be an older photo. */}
                               {p.storage_path.includes("-gallery-") && (
                                 <span style={{ position: "absolute", left: 4, bottom: 4, padding: "1px 6px", borderRadius: 6, background: "rgba(240,180,40,.92)", color: "#1a1200", fontSize: 10, fontWeight: 700 }}>

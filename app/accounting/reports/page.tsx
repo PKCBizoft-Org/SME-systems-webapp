@@ -10,6 +10,7 @@ import { StaffHeader } from "../../components/StaffHeader";
 import { PkcLoader } from "../../components/PkcLoader";
 import styles from "./reports.module.css";
 import { useBusinessName } from "@/app/components/useBusinessName";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Tab = "daily" | "overdue" | "statement" | "export";
 
@@ -165,7 +166,7 @@ export default function ReportsPage() {
         .lt("reviewed_at", end.toISOString());
       if (cancelled) return;
       if (subError) {
-        setError(subError.message);
+        setError(friendlyError(subError));
         setDailyLoading(false);
         return;
       }
@@ -183,7 +184,7 @@ export default function ReportsPage() {
       ]);
       if (cancelled) return;
       if (viaSubmission.error || manual.error) {
-        setError(viaSubmission.error?.message || manual.error?.message || "Unable to load payments.");
+        setError(friendlyError(viaSubmission.error) || friendlyError(manual.error, "Unable to load payments."));
         setDailyLoading(false);
         return;
       }
@@ -217,7 +218,7 @@ export default function ReportsPage() {
         .lt("due_date", todayLocal())
         .order("due_date", { ascending: true });
       if (cancelled) return;
-      if (billError) setError(billError.message);
+      if (billError) setError(friendlyError(billError));
       setOverdue(((data || []) as BillRow[]).filter((b) => isOpen(b.status)));
       setOverdueLoading(false);
     }
@@ -317,7 +318,7 @@ export default function ReportsPage() {
         ]);
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Export failed.");
+      setError(e instanceof Error ? friendlyError(e) : "Export failed.");
     } finally {
       setExporting(false);
     }
@@ -339,7 +340,7 @@ export default function ReportsPage() {
             <Link href="/accounting" className={styles.back}>
               ← Accounting
             </Link>
-            <h1>Reports</h1>
+            <h1>Billing reports</h1>
             <p>Daily collections, overdue accounts, customer statements and monthly exports. Use Print and choose &quot;Save as PDF&quot; to keep a copy.</p>
           </div>
         </section>

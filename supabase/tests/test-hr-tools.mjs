@@ -30,9 +30,9 @@ await applyMigrations(db, [
   '20261212100000_feature_gating.sql',
   '20261212110000_plan_followups.sql',
   '20261211210000_stockman_role.sql',
-  '20261214090000_hr_setup.sql',
-  '20261214100000_hr_advances.sql',
-  '20261214110000_hr_tools.sql',
+  '20261228100000_hr_setup.sql',
+  '20261228110000_hr_advances.sql',
+  '20261228120000_hr_tools.sql',
 ])
 await seed(db)
 
@@ -80,8 +80,9 @@ await t('keep mode has no due date and is never overdue', async () => {
 await t('until mode needs a date from today on', async () => {
   const opm = await addTool('OPM-001')
   await rejects(() => signOut(STOCK, opm, 'until', '2026-12-13'), /today or later/)
-  const co = await signOut(STOCK, opm, 'until', '2026-12-16')
-  eq(await due(co), '2026-12-16 17:00')
+  // far ahead: hr_overdue_tools compares with the real clock, so a date just after the fixed 'today' goes stale
+  const co = await signOut(STOCK, opm, 'until', '2099-12-16')
+  eq(await due(co), '2099-12-16 17:00')
 })
 await t('overdue lists only past-due open checkouts', async () => {
   await db.query(`update public.tool_checkouts set due_at = now() - interval '1 hour' where tool_id = $1 and returned_at is null`, [splicer])

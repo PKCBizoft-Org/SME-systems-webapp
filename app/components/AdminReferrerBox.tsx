@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabaseClient";
+import { friendlyError } from "@/lib/friendlyError";
 
 type Info = { kind: "customer" | "staff" | null; name: string | null; code: string | null; rewarded: boolean };
 type Option = { code: string; name: string };
@@ -56,7 +57,7 @@ export default function AdminReferrerBox({
     const { data, error } = await supabase.rpc("admin_set_referrer", { p_client: clientId, p_code: picked });
     setBusy(false);
     if (error) {
-      setMessage({ ok: false, text: error.message });
+      setMessage({ ok: false, text: friendlyError(error) });
       return;
     }
     const next = data as Info;

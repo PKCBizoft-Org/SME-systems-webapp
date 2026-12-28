@@ -5,6 +5,8 @@ import { FutureFX } from "./components/FutureFX";
 import { CookieNotice } from "./components/CookieNotice";
 import { LagWatch } from "./components/LagWatch";
 import { LiteToggle } from "./components/LiteToggle";
+import { IdleLogout } from "./components/IdleLogout";
+import { AppDialogHost } from "./components/AppDialog";
 import StyledJsxRegistry from "./registry";
 
 const geistSans = Geist({
@@ -30,6 +32,8 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://bizoftph.com"),
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "PKC BIZOFT", statusBarStyle: "black-translucent" },
   title: {
     default: "PKC BIZOFT | Business Systems Solutions",
     template: "%s | PKC BIZOFT",
@@ -42,8 +46,8 @@ export const metadata: Metadata = {
     siteName: "PKC BIZOFT",
     title: "PKC BIZOFT | Business Systems Solutions",
     description: "Billing, accounting, inventory and field-service systems for small and medium businesses in the Philippines.",
-    images: ["/pkc-logo.webp"],
   },
+  twitter: { card: "summary_large_image" },
 };
 
 // Tells Google and Bing who we are, so searches for our name show our site and logo.
@@ -91,7 +95,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "(function(){try{var n=navigator,c=n.connection||{};var t=+localStorage.getItem('pkc_lite_v2')||0;if(!localStorage.getItem('pkc_lite_off')&&(Date.now()-t<6048e5||(n.deviceMemory&&n.deviceMemory<=2)||c.saveData)){document.documentElement.classList.add('lite')}var h=document.documentElement;if(sessionStorage.getItem('pkc_intro_seen'))h.classList.add('homeIntroSeen');if(sessionStorage.getItem('pkc_who_intro_seen'))h.classList.add('whoIntroSeen')}catch(e){}})();",
+              "(function(){try{var n=navigator,c=n.connection||{};var t=+localStorage.getItem('pkc_lite_v2')||0;if(!localStorage.getItem('pkc_lite_off')&&(Date.now()-t<6048e5||(n.deviceMemory&&n.deviceMemory<=2)||c.saveData)){document.documentElement.classList.add('lite')}var h=document.documentElement;if(localStorage.getItem('pkc_theme')==='light')h.dataset.theme='light';if(sessionStorage.getItem('pkc_intro_seen'))h.classList.add('homeIntroSeen');if(sessionStorage.getItem('pkc_who_intro_seen'))h.classList.add('whoIntroSeen')}catch(e){}})();",
           }}
         />
         <script
@@ -105,6 +109,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <CookieNotice />
         <LagWatch />
         <LiteToggle />
+        <IdleLogout />
+        <AppDialogHost />
       </body>
     </html>
   );

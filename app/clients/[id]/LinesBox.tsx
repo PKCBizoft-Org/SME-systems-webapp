@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabaseClient";
+import { friendlyError } from "@/lib/friendlyError";
 
 // Lines of this customer (one customer, several connections, like PLDT). Each line is
 // its own customer record with its own address, plan and bills; they share the app login.
@@ -47,7 +48,7 @@ export default function LinesBox({ clientId }: { clientId: string }) {
     let live = true;
     api(`/api/clients/lines?clientId=${encodeURIComponent(clientId)}`)
       .then((d) => live && setData(d))
-      .catch((e) => live && setError(e instanceof Error ? e.message : "Could not load the lines."));
+      .catch((e) => live && setError(e instanceof Error ? friendlyError(e) : "Could not load the lines."));
     return () => {
       live = false;
     };
@@ -64,7 +65,7 @@ export default function LinesBox({ clientId }: { clientId: string }) {
       setForm({ label: "", area: "", address: "", plan: "", billingDay: "1", other: "" });
       load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong.");
+      setError(e instanceof Error ? friendlyError(e) : "Something went wrong.");
     } finally {
       setBusy(false);
     }
@@ -184,7 +185,7 @@ export default function LinesBox({ clientId }: { clientId: string }) {
         >
           <label>
             Account number of the main customer
-            <input value={form.other} required placeholder="PKC-00042" onChange={(e) => setForm({ ...form, other: e.target.value })} />
+            <input value={form.other} required placeholder="Account number" onChange={(e) => setForm({ ...form, other: e.target.value })} />
           </label>
           <p className="linesNote">This record becomes one of that customer&apos;s lines and shares their app login.</p>
           <button className="linesBtn primary" disabled={busy}>Link</button>

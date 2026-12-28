@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { adminClient, hashCode } from '@/lib/serverSecurity'
 import { findUserByEmail } from '@/lib/signupCodes'
 import { RESETS_PER_MONTH, currentResetMonth, limitMessage, resetsUsed } from '@/lib/resetLimit'
+import { LEAKED_PASSWORD_MESSAGE, isLeakedPassword } from '@/lib/pwnedPassword'
 
 const MAX_ATTEMPTS = 5
 
@@ -20,6 +21,9 @@ export async function POST(request: NextRequest) {
   }
   if (password.length < 8) {
     return NextResponse.json({ error: 'Your new password must be at least 8 characters.' }, { status: 400 })
+  }
+  if (await isLeakedPassword(password)) {
+    return NextResponse.json({ error: LEAKED_PASSWORD_MESSAGE, leaked: true }, { status: 400 })
   }
 
   const user = await findUserByEmail(admin, email)

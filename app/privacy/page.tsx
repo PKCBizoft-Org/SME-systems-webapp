@@ -3,11 +3,14 @@ import type { Metadata } from "next";
 import { LegalLayout, CONTACT_EMAIL } from "../components/LegalLayout";
 import styles from "../components/legal.module.css";
 
-export const metadata: Metadata = { title: "Privacy Policy" };
+export const metadata: Metadata = {
+  title: "Customer Privacy Policy",
+  description: "How PKC NetLink handles the personal information of its internet customers, and the rights they have under the Data Privacy Act.",
+};
 
 export default function PrivacyPage() {
   return (
-    <LegalLayout kicker="Legal" title="Privacy Policy" current="/privacy">
+    <LegalLayout kicker="For PKC NetLink customers" title="Privacy Policy" current="/privacy">
       <p className={styles.lead}>
         PKC NetLink (&ldquo;we&rdquo;), your internet service provider, respects your privacy and follows the Data Privacy Act of
         2012 (Republic Act No. 10173) and its rules. This policy explains what personal information we collect, why, who sees it,

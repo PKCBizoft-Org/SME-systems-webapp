@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { checkSecondary, getCaller, emailVerifiedRecently, hashSecondary, isStaff } from '@/lib/serverSecurity'
+import { LEAKED_PASSWORD_MESSAGE, isLeakedPassword } from '@/lib/pwnedPassword'
 
 const MAX_ATTEMPTS = 5
 const LOCK_MINUTES = 15
@@ -50,6 +51,9 @@ export async function POST(request: NextRequest) {
     }
     if (typeof body.confirm !== 'string' || body.confirm !== password) {
       return NextResponse.json({ error: 'The two secondary passwords do not match.' }, { status: 400 })
+    }
+    if (await isLeakedPassword(password)) {
+      return NextResponse.json({ error: LEAKED_PASSWORD_MESSAGE, leaked: true }, { status: 400 })
     }
     const { error } = await caller.admin
       .from('staff_security')
