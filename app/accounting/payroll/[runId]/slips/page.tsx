@@ -72,6 +72,12 @@ export default function PayslipsPage() {
     };
   }, [access.tenantId, runId]);
 
+  // The printed or saved PDF takes its file name from the page title.
+  useEffect(() => {
+    const first = slips?.[0];
+    if (first) document.title = `Payslips ${periodLabel(first.period_start, first.period_end)} | ${first.business}`;
+  }, [slips]);
+
   if (access.checking || (!slips && !error)) return <PkcLoader />;
 
   return (

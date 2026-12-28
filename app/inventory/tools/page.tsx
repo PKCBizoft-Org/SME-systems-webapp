@@ -246,6 +246,11 @@ export default function ToolsPage() {
               </tr>
             </thead>
             <tbody>
+              {tools.length === 0 && (
+                <tr>
+                  <td style={{ ...cell, opacity: 0.7 }} colSpan={6}>No tools yet. Add your first one below.</td>
+                </tr>
+              )}
               {tools.map((t) => {
                 const co = openBy.get(t.id);
                 const overdue = co?.due_at && new Date(co.due_at).getTime() < now;
