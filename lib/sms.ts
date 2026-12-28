@@ -47,6 +47,24 @@ export async function sendSms(mobile: string, message: string) {
   return recipient
 }
 
+// Credits left (one credit is one SMS), or null when the provider does not answer.
+export async function smsCredits(): Promise<number | null> {
+  const apiKey = process.env.SEMAPHORE_API_KEY
+  if (!apiKey) return null
+  try {
+    const response = await fetch(`https://api.semaphore.co/api/v4/account?apikey=${encodeURIComponent(apiKey)}`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    })
+    const body = await response.json()
+    const raw = (Array.isArray(body) ? body[0] : body)?.credit_balance
+    const credits = raw === null || raw === undefined || raw === '' ? NaN : Number(raw)
+    return response.ok && Number.isFinite(credits) ? credits : null
+  } catch {
+    return null
+  }
+}
+
 // One message to many numbers (outage advisories). Semaphore takes up to 1,000
 // comma-separated numbers per call. Returns how many were queued.
 export async function sendBulkSms(mobiles: string[], message: string) {

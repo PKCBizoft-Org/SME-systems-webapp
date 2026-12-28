@@ -5,18 +5,24 @@ import { smtpConfigured } from '@/lib/mailer'
 import { backupProblem } from '@/lib/smtp'
 import { sendMail, sendReminderEmail } from '@/lib/notifyEmail'
 import { buildMorningEmail, type MorningReport } from '@/lib/morningEmail'
-import { smsConfigured, type BillingSmsKind } from '@/lib/sms'
+import { smsConfigured, smsCredits, type BillingSmsKind } from '@/lib/sms'
+import { sendSmsBatch } from '@/lib/smsBatch'
 import { billingSmsText, sendBillingSmsOnce } from '@/lib/billingSms'
 
 // Called once a day by Vercel Cron (see vercel.json). Vercel sends
 // "Authorization: Bearer <CRON_SECRET>" when the CRON_SECRET variable is set.
 // Without that secret the endpoint refuses to run, so nobody can trigger it.
-export const maxDuration = 60
+// Month-end is the big day: 200+ texts at the provider's speed limit plus the emails take about 3 minutes.
+export const maxDuration = 300
 
 const MAX_EMAILS_PER_RUN = 100
-const MAX_SMS_PER_RUN = Number(process.env.SMS_MAX_PER_RUN || 200)
+const MAX_SMS_PER_RUN = Number(process.env.SMS_MAX_PER_RUN || 500)
+// Texts stop here so the health check and the morning email below always run.
+const SMS_STOP_AFTER_MS = 240_000
+const LOW_SMS_CREDITS = 500
 
 export async function GET(request: NextRequest) {
+  const startedAt = Date.now()
   const secret = process.env.CRON_SECRET
   if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
     return NextResponse.json({ error: 'Not allowed.' }, { status: 401 })
@@ -105,11 +111,13 @@ export async function GET(request: NextRequest) {
   }
 
   // Billing texts (Semaphore): bill out, last grace day, disconnection notice.
-  // Capped per run to protect the business's SMS credits; stops early when the
-  // provider keeps failing (e.g. out of credits) and retries tomorrow.
+  // Paced to the provider's limit and capped per run (lib/smsBatch.ts); stops early
+  // when the provider keeps failing (e.g. out of credits).
   let smsSent = 0
   let smsFailed = 0
-  let smsSkippedOverCap = 0
+  let smsNotTried = 0
+  let smsWaiting = 0
+  let credits: number | null = null
   if (smsConfigured()) {
     const { data: smsRows, error: smsError } = await admin.rpc('pending_billing_sms')
     if (smsError) {
@@ -128,28 +136,31 @@ export async function GET(request: NextRequest) {
         due_date: string | null
         bill_type: string | null
       }[]
-      let failStreak = 0
-      for (const row of rows.slice(0, MAX_SMS_PER_RUN)) {
-        if (failStreak >= 3) break
-        const result = await sendBillingSmsOnce(admin, {
-          refId: row.billing_id,
-          kind: row.kind,
-          tenantId: row.tenant_id,
-          clientId: row.client_id,
-          mobile: row.mobile,
-          text: billingSmsText(row.kind, {
-            business: row.business,
-            name: row.customer_name,
-            amount: row.amount,
-            billRef: row.bill_ref,
-            due: row.due_date,
-            billType: row.bill_type,
+      smsWaiting = rows.length
+      credits = await smsCredits()
+      const batch = await sendSmsBatch(
+        rows,
+        (row) =>
+          sendBillingSmsOnce(admin, {
+            refId: row.billing_id,
+            kind: row.kind,
+            tenantId: row.tenant_id,
+            clientId: row.client_id,
+            mobile: row.mobile,
+            text: billingSmsText(row.kind, {
+              business: row.business,
+              name: row.customer_name,
+              amount: row.amount,
+              billRef: row.bill_ref,
+              due: row.due_date,
+              billType: row.bill_type,
+            }),
           }),
-        })
-        if (result === 'sent') { smsSent += 1; failStreak = 0 }
-        else if (result === 'failed') { smsFailed += 1; failStreak += 1 }
-      }
-      smsSkippedOverCap = Math.max(rows.length - MAX_SMS_PER_RUN, 0)
+        { deadline: startedAt + SMS_STOP_AFTER_MS, maxTexts: MAX_SMS_PER_RUN },
+      )
+      smsSent = batch.sent
+      smsFailed = batch.failed
+      smsNotTried = batch.notTried
     }
   }
 
@@ -179,7 +190,8 @@ export async function GET(request: NextRequest) {
   if (billingError) problems.push(`The nightly billing run failed: ${billingError.message}`)
   if (failed > 0) problems.push(`${failed} reminder email(s) could not be sent.`)
   if (smsFailed > 0) problems.push(`${smsFailed} billing text(s) could not be sent. Check the Semaphore credits and sender name.`)
-  if (smsSkippedOverCap > 0) problems.push(`${smsSkippedOverCap} billing text(s) were held back by the daily limit (SMS_MAX_PER_RUN); they go out tomorrow if still relevant.`)
+  if (smsNotTried > 0) problems.push(`${smsNotTried} of ${smsWaiting} billing text(s) did not go out today (provider problem, time limit or SMS_MAX_PER_RUN). "Due today" texts are not sent again tomorrow, so contact those customers another way.`)
+  if (credits !== null && credits - smsSent < LOW_SMS_CREDITS) problems.push(`SMS credits are low: about ${Math.max(Math.floor(credits - smsSent), 0)} left. Month-end and cut-off day each need 200 or more. Top up Semaphore.`)
   if (!smtpConfigured()) problems.push('Email (SMTP) is not configured, so customers get no reminders or receipts.')
   const noBackup = await backupProblem()
   if (noBackup) problems.push(noBackup)
@@ -295,5 +307,5 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok: problems.length === 0, problems, alerted, summarySent, billing, remindersSent: sent, remindersFailed: failed, smsSent, smsFailed, expiredBlocked })
+  return NextResponse.json({ ok: problems.length === 0, problems, alerted, summarySent, billing, remindersSent: sent, remindersFailed: failed, smsSent, smsFailed, smsNotTried, expiredBlocked })
 }
