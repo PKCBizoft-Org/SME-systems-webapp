@@ -72,6 +72,7 @@ const GROUPS: { key: GroupKey; label: string; badge?: Item["badge"]; items: Item
     label: "Inventory",
     items: [
       { label: "Stock list", href: "/inventory", desc: "Items, stock levels and movements", permission: "inventory", roles: ["admin", "inventory", "stockman"] },
+      { label: "Field tools", href: "/inventory/tools", desc: "Who holds each tool, returns and charges", roles: ["admin", "inventory", "stockman"] },
       { label: "Job materials", href: "/insights/job-materials", desc: "Materials used on each job", permission: "inventory", notFor: ["stockman"] },
       { label: "Stock audit", href: "/insights/stock-audit", desc: "Count stock and post the differences", permission: "inventory", notFor: ["stockman"] },
     ],
@@ -90,6 +91,9 @@ const GROUPS: { key: GroupKey; label: string; badge?: Item["badge"]; items: Item
       { label: "Referral payouts", href: "/accounting/referrals", desc: "Customer referral rewards to pay out", roles: ["admin", "accounting"], badge: "withdrawals" },
       { label: "Staff referral rewards", href: "/accounting/staff-referrals", desc: "Rewards for staff who bring customers", roles: ["admin", "accounting"] },
       { label: "Attendance", href: "/accounting/attendance", desc: "Staff time in and time out", roles: ["admin", "accounting"] },
+      { label: "Staff pay", href: "/accounting/staff-pay", desc: "Pay profiles, rest days and holidays", roles: ["admin", "accounting"] },
+      { label: "Payroll", href: "/accounting/payroll", desc: "Semi-monthly payroll and payslips", roles: ["admin", "accounting"] },
+      { label: "Cash advances", href: "/accounting/advances", desc: "Requests, approvals and balances", roles: ["admin", "accounting"] },
       { label: "Messenger", href: "/accounting/messenger", desc: "Chats to answer, leads and bot replies", roles: ["admin", "accounting"] },
       { label: "Number updates", href: "/accounting/number-updates", desc: "Mobile number change requests", roles: ["admin", "accounting"] },
       { label: "Plans and prices", href: "/accounting/plans", desc: "Service plans and their prices", roles: ["admin", "accounting"] },
