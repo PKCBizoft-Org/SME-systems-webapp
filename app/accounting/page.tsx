@@ -2,6 +2,7 @@
 "use client";
 
 import { GraceStages } from "./GraceStages";
+import { CutoffPause } from "./CutoffPause";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { StaffHeader } from "../components/StaffHeader";
 import { TimeClock } from '@/app/components/TimeClock'
@@ -563,6 +564,8 @@ export default function AccountingPage() {
             <div><strong>Some accounting data needs attention.</strong><span>{billingError || paymentsError}</span></div>
           </div>
         )}
+
+        <CutoffPause />
 
         <section className={`todo ${waiting.length ? "has" : ""}`}>
           <div className="todo-head">

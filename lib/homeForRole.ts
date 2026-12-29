@@ -11,6 +11,9 @@ export async function homeForUser(supabase: SupabaseClient, userId: string): Pro
   if (roles.includes('inventory') || roles.includes('stockman')) return '/inventory'
   if (roles.includes('technician')) return '/clients'
   // Collectors work in the app, like customers.
+  // No staff role in any business: the Bizoft owner account opens the Bizoft page.
+  const { data: owner } = await supabase.rpc('user_is_global_admin')
+  if (owner === true) return '/platform'
   // No staff role: a customer account. Customers use the app, so send them to /welcome.
   return '/welcome'
 }

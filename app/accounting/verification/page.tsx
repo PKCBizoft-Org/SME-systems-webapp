@@ -1085,7 +1085,7 @@ export default function PaymentVerificationPage() {
                       )}
                       {remitUrls[s.id] && (
                         <a href={remitUrls[s.id]} target="_blank" rel="noreferrer" className={styles.proof} style={{ display: "block" }}>
-                          <small style={{ display: "block", opacity: 0.7, marginBottom: 4 }}>{s.collected_by ? "Collector&apos;s remit (money handed in)" : "Technician&apos;s remit (money handed in)"}</small>
+                          <small style={{ display: "block", opacity: 0.7, marginBottom: 4 }}>{s.collected_by ? "Collector’s remit (money handed in)" : "Technician’s remit (money handed in)"}</small>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={remitUrls[s.id]} alt="Remit photo" />
                         </a>
