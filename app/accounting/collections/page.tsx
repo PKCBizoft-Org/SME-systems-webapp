@@ -55,7 +55,7 @@ export default function CollectionsPage() {
       const { data } = await supabase.auth.getSession();
       if (cancelled) return;
       if (!data.session) return router.replace("/login");
-      const { data: memberships } = await supabase.from("tenant_users").select("role").eq("user_id", data.session.user.id);
+      const { data: memberships } = await supabase.from("tenant_users").select("role, tenant_id").eq("user_id", data.session.user.id);
       const mine = (memberships || []).map((m) => m.role).filter((r): r is string => Boolean(r));
       if (!mine.includes("admin") && !mine.includes("accounting")) return router.replace("/clients");
       setRoles(mine);
@@ -84,8 +84,11 @@ export default function CollectionsPage() {
         setVisits(visitRows);
         const collectorIds = [...new Set(visitRows.map((v) => v.collector_id))];
         if (collectorIds.length) {
-          const prof = await supabase.from("user_profiles").select("user_id, full_name").in("user_id", collectorIds);
-          if (!cancelled) setPeople(new Map((prof.data || []).map((p) => [p.user_id, p.full_name || "Collector"])));
+          // Staff names come from a function: the browser may not read other people's profile rows.
+          const tenantIds = [...new Set((memberships || []).map((m) => m.tenant_id as string))];
+          const staff = await Promise.all(tenantIds.map((id) => supabase.rpc("hr_staff_names", { p_tenant: id })));
+          const people = staff.flatMap((r) => (r.data || []) as { user_id: string; name: string | null }[]);
+          if (!cancelled) setPeople(new Map(people.map((p) => [p.user_id, p.name || "Collector"])));
         }
 
         const ids = [...new Set([...billRows.filter((b) => b.balance > 0 && b.days_overdue > 0).map((b) => b.client_id), ...visitRows.map((v) => v.client_id)].filter((v): v is string => !!v))];

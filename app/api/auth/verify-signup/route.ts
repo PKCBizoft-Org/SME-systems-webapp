@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { adminClient, hashCode } from '@/lib/serverSecurity'
+import { adminClient } from '@/lib/serverSecurity'
+import { checkEmailCode } from '@/lib/emailCodes'
 import { findUserByEmail } from '@/lib/signupCodes'
-
-const MAX_ATTEMPTS = 5
 
 // Checks the emailed sign-up code and confirms the account so it can log in.
 export async function POST(request: NextRequest) {
@@ -20,23 +19,8 @@ export async function POST(request: NextRequest) {
   if (!user) return NextResponse.json({ error: 'That code is wrong or has expired.' }, { status: 400 })
   if (user.email_confirmed_at) return NextResponse.json({ ok: true })
 
-  const { data: record } = await admin
-    .from('signup_codes')
-    .select('code_hash, expires_at, attempts')
-    .eq('user_id', user.id)
-    .maybeSingle()
-
-  if (!record || new Date(record.expires_at).getTime() < Date.now()) {
-    return NextResponse.json({ error: 'That code has expired. Request a new one.' }, { status: 400 })
-  }
-  if (record.attempts >= MAX_ATTEMPTS) {
-    return NextResponse.json({ error: 'Too many wrong attempts. Request a new code.' }, { status: 429 })
-  }
-
-  if (hashCode(user.id, code) !== record.code_hash) {
-    await admin.from('signup_codes').update({ attempts: record.attempts + 1 }).eq('user_id', user.id)
-    return NextResponse.json({ error: 'That code is wrong.' }, { status: 401 })
-  }
+  const check = await checkEmailCode(admin, user.id, null, code)
+  if (!check.ok) return NextResponse.json({ error: check.error }, { status: check.status })
 
   const { error } = await admin.auth.admin.updateUserById(user.id, { email_confirm: true })
   if (error) return NextResponse.json({ error: 'Unable to verify the account.' }, { status: 500 })

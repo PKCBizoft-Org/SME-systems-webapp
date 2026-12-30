@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server'
 import { checkSecondary, getCaller, emailVerifiedRecently, hashSecondary, isStaff } from '@/lib/serverSecurity'
 import { LEAKED_PASSWORD_MESSAGE, isLeakedPassword } from '@/lib/pwnedPassword'
 
-const MAX_ATTEMPTS = 5
 const LOCK_MINUTES = 15
 
 // Final sign-in step for staff. Needs a fresh email-code sign-in on this
@@ -65,15 +64,10 @@ export async function POST(request: NextRequest) {
     }
 
     if (!checkSecondary(password, security.secondary_hash)) {
-      const attempts = (security.failed_attempts || 0) + 1
-      const lock = attempts >= MAX_ATTEMPTS
-      await caller.admin
-        .from('staff_security')
-        .update({
-          failed_attempts: lock ? 0 : attempts,
-          locked_until: lock ? new Date(Date.now() + LOCK_MINUTES * 60_000).toISOString() : null,
-        })
-        .eq('user_id', caller.user.id)
+      // Counted in one database statement, so parallel wrong tries cannot slip past the lock.
+      const { data: fail, error: failError } = await caller.admin.rpc('staff_password_failed', { p_user: caller.user.id })
+      if (failError) return NextResponse.json({ error: 'Could not check the password right now. Try again in a minute.' }, { status: 503 })
+      const lock = Boolean((fail as { locked?: boolean } | null)?.locked)
       return NextResponse.json(
         { error: lock ? `Too many wrong attempts. Locked for ${LOCK_MINUTES} minutes.` : 'Incorrect secondary password.' },
         { status: 401 },
