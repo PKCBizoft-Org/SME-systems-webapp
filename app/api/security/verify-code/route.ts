@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getCaller, hashCode, parsePurpose } from '@/lib/serverSecurity'
-
-const MAX_ATTEMPTS = 5
+import { getCaller, parsePurpose } from '@/lib/serverSecurity'
+import { checkEmailCode } from '@/lib/emailCodes'
 
 // Checks the emailed code and marks this session as email-verified.
 export async function POST(request: NextRequest) {
@@ -16,29 +15,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Enter the 6-digit code from your email.' }, { status: 400 })
   }
 
-  const { data: record } = await caller.admin
-    .from('staff_email_codes')
-    .select('code_hash, expires_at, attempts')
-    .eq('user_id', caller.user.id)
-    .eq('purpose', purpose)
-    .maybeSingle()
-
-  if (!record || new Date(record.expires_at).getTime() < Date.now()) {
-    return NextResponse.json({ error: 'That code has expired. Request a new one.' }, { status: 400 })
-  }
-
-  if (record.attempts >= MAX_ATTEMPTS) {
-    return NextResponse.json({ error: 'Too many wrong attempts. Request a new code.' }, { status: 429 })
-  }
-
-  if (hashCode(caller.user.id, code) !== record.code_hash) {
-    await caller.admin
-      .from('staff_email_codes')
-      .update({ attempts: record.attempts + 1 })
-      .eq('user_id', caller.user.id)
-      .eq('purpose', purpose)
-    return NextResponse.json({ error: 'That code is wrong.' }, { status: 401 })
-  }
+  const check = await checkEmailCode(caller.admin, caller.user.id, purpose, code)
+  if (!check.ok) return NextResponse.json({ error: check.error }, { status: check.status })
 
   // One use only.
   await caller.admin.from('staff_email_codes').delete().eq('user_id', caller.user.id).eq('purpose', purpose)
