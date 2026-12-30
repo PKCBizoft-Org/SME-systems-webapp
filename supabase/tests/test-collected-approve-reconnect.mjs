@@ -1,9 +1,9 @@
-// PKC 2026-12-12: (1) collected cash is Approved first and Verified only after the collector
-// remits it; (2) a terminated customer who pays everything incl. the reconnection fee comes back on.
+// PKC 2026-12-12: collected cash is Approved first and Verified only after the collector remits it.
+// How a terminated customer comes back on is in test-terminated-recovery.mjs.
 import { createDb, asUser } from './lib.mjs'
 import { applyMigrations } from './migrate.mjs'
 import { ID, seed, addBill } from './seed.mjs'
-import { t, rejects, eq, ok, section, summary } from './kit.mjs'
+import { t, rejects, eq, section, summary } from './kit.mjs'
 
 const { db } = await createDb()
 await db.exec(`
@@ -40,7 +40,7 @@ const approve = (sub, actor = ID.acc) => one(`select public.approve_collected_pa
 const verify = (sub, actor = ID.acc) => q(`select public.verify_payment_submission_as($1, $2)`, [sub, actor])
 const status = async (sub) => (await one(`select status from public.payment_submissions where id = $1`, [sub])).status
 
-section('1. Collected cash: Approve, then Remit, then Verify')
+section('Collected cash: Approve, then Remit, then Verify')
 const B1 = await addBill(db, { client: ID.c1, billId: 'APR-001', amount: 750, dueOffset: -2 })
 const S1 = (await send(B1, 750)).id
 await t('it cannot be verified before it is approved', async () => {
@@ -87,48 +87,6 @@ await t('reject still works before approval or remittance', async () => {
 })
 await t('a customer\'s own (non-collector) payment needs no approval', async () => {
   await rejects(() => approve('00000000-0000-0000-0000-000000000000'), /not found/)
-})
-
-section('2. Terminated customer pays everything incl. the reconnection fee')
-const T = ID.c3
-await db.exec(`update public.clients set installation_status = 'Terminated', account_status = 'Inactive', disconnection_flag = true where id = '${T}'`)
-await db.query(`insert into public.audit_log (tenant_id, client_id, changed_by_email, field_name, old_value, new_value, changed_at)
-  values ($1, $2, 'system (billing)', 'auto_terminated', 'Installed', 'Terminated', now() - interval '5 days')`, [ID.tenant, T])
-const BM = await addBill(db, { client: T, billId: 'TRM-001', amount: 750, dueOffset: -20 })
-const pay = (bill, amount) => q(`insert into public.payments (tenant_id, client_id, billing_id, amount_paid, payment_date, payment_method)
-  values ($1, $2, $3, $4, current_date, 'Cash')`, [ID.tenant, T, bill, amount])
-const cl = () => one(`select installation_status, account_status, disconnection_flag from public.clients where id = $1`, [T])
-await t('paying the old bill alone does not reconnect (no reconnection fee yet)', async () => {
-  await pay(BM, 750)
-  eq((await cl()).installation_status, 'Terminated')
-})
-let BR
-await t('a cancelled or zero-amount reconnection fee does not reconnect', async () => {
-  await db.query(`insert into public.billing (tenant_id, client_id, bill_id, status, bill_type, bill_date, due_date, amount_due, original_amount, final_amount, billing_period_start)
-    values ($1, $2, 'RCF-X', 'Cancelled', 'Reconnection Fee', current_date, current_date + 3, 250, 250, 250, current_date - 90),
-           ($1, $2, 'RCF-0', 'Unpaid', 'Reconnection Fee', current_date, current_date + 3, 0, 0, 0, current_date - 120)`, [ID.tenant, T])
-  eq((await one(`select public.restore_terminated_if_paid($1) r`, [T])).r, false)
-  eq((await cl()).installation_status, 'Terminated')
-})
-await t('a reconnection fee that is still unpaid does not reconnect', async () => {
-  BR = (await one(`insert into public.billing (tenant_id, client_id, bill_id, status, bill_type, bill_date, due_date, amount_due, original_amount, final_amount)
-    values ($1, $2, 'RCF-001', 'Unpaid', 'Reconnection Fee', current_date, current_date + 3, 250, 250, 250) returning id`, [ID.tenant, T])).id
-  eq((await cl()).installation_status, 'Terminated')
-})
-await t('once the reconnection fee is paid and nothing is owed, the account is back on', async () => {
-  await pay(BR, 250)
-  const c = await cl()
-  eq(c.installation_status, 'Installed'); eq(c.account_status, 'Active'); eq(c.disconnection_flag, false)
-  ok(await one(`select 1 x from public.audit_log where client_id = $1 and field_name = 'auto_reconnected'`, [T]), 'history logged')
-})
-await t('a reconnection fee from BEFORE the termination does not count', async () => {
-  const T2 = ID.c2
-  await db.query(`insert into public.billing (tenant_id, client_id, bill_id, status, bill_type, bill_date, due_date, amount_due, original_amount, final_amount)
-    values ($1, $2, 'RCF-OLD', 'Paid', 'Reconnection Fee', current_date - 40, current_date - 37, 250, 250, 250)`, [ID.tenant, T2])
-  await db.exec(`update public.clients set installation_status = 'Terminated', account_status = 'Inactive' where id = '${T2}'`)
-  await db.query(`insert into public.audit_log (tenant_id, client_id, changed_by_email, field_name, old_value, new_value)
-    values ($1, $2, 'system (billing)', 'auto_terminated', 'Installed', 'Terminated')`, [ID.tenant, T2])
-  eq((await one(`select public.restore_terminated_if_paid($1) r`, [T2])).r, false)
 })
 
 summary()
