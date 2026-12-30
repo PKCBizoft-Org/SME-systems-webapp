@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { adminClient } from '@/lib/serverSecurity'
 import { smtpConfigured } from '@/lib/mailer'
 import { findUserByEmail, issueSignupCode } from '@/lib/signupCodes'
-import { RESETS_PER_MONTH, limitMessage, resetsUsed } from '@/lib/resetLimit'
+import { RESETS_PER_MONTH, canResetByEmail, limitMessage, resetsUsed } from '@/lib/resetLimit'
 
-// Emails a password-reset code to a customer or technician of the mobile app.
+// Emails a password-reset code to a customer, technician or collector of the mobile app.
 // It always answers "ok" so it cannot be used to find out which emails exist.
 export async function POST(request: NextRequest) {
   const admin = adminClient()
@@ -20,9 +20,9 @@ export async function POST(request: NextRequest) {
   const user = await findUserByEmail(admin, email)
   if (!user || !user.email_confirmed_at) return NextResponse.json({ ok: true })
 
-  // Staff (admin/accounting/inventory) passwords are not reset from the app.
+  // Office staff (admin/accounting/inventory/stockman) passwords are not reset from the app.
   const { data: profile } = await admin.from('profiles').select('role').eq('id', user.id).maybeSingle()
-  if (!profile || (profile.role !== 'customer' && profile.role !== 'technician')) {
+  if (!canResetByEmail(profile?.role)) {
     return NextResponse.json({ ok: true })
   }
 

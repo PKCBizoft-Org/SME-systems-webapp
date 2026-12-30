@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { adminClient, hashCode } from '@/lib/serverSecurity'
 import { findUserByEmail } from '@/lib/signupCodes'
-import { RESETS_PER_MONTH, currentResetMonth, limitMessage, resetsUsed } from '@/lib/resetLimit'
+import { RESETS_PER_MONTH, canResetByEmail, metaAfterReset, limitMessage, resetsUsed } from '@/lib/resetLimit'
 import { LEAKED_PASSWORD_MESSAGE, isLeakedPassword } from '@/lib/pwnedPassword'
 
 const MAX_ATTEMPTS = 5
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
   if (!user) return NextResponse.json({ error: 'That code is wrong or has expired.' }, { status: 400 })
 
   const { data: profile } = await admin.from('profiles').select('role').eq('id', user.id).maybeSingle()
-  if (!profile || (profile.role !== 'customer' && profile.role !== 'technician')) {
+  if (!canResetByEmail(profile?.role)) {
     return NextResponse.json({ error: 'That code is wrong or has expired.' }, { status: 400 })
   }
 
@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
 
   const { error } = await admin.auth.admin.updateUserById(user.id, {
     password,
-    app_metadata: { reset_month: currentResetMonth(), reset_count: used + 1 },
+    app_metadata: metaAfterReset(used),
   })
   if (error) return NextResponse.json({ error: 'Unable to set the new password.' }, { status: 500 })
 
