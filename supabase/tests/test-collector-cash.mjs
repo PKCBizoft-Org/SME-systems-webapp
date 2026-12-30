@@ -6,6 +6,7 @@ import { ID, seed, addBill } from './seed.mjs'
 import { t, rejects, eq, ok, section, summary } from './kit.mjs'
 
 const { db } = await createDb()
+await db.exec(`alter table public.clients add column if not exists billing_schedule text; create table if not exists public.collection_visits (id uuid primary key default gen_random_uuid(), client_id uuid, outcome text, visited_at timestamptz default now())`)
 await db.exec(`
   create table if not exists public.profiles (id uuid primary key, email text, role text);
   create table if not exists public.user_profiles (user_id uuid primary key, full_name text, purok text, mobile_number text);
@@ -20,6 +21,8 @@ await applyMigrations(db, [
   '20261128150000_collector_cash.sql',
   '20261128160000_collector_name_trusted.sql',
   '20261128180000_user_profiles_lock.sql',
+  '20261220130000_collector_open_bills_schedule.sql',
+  '20261230024807_collector_list_keeps_due_bills.sql',
 ])
 await seed(db)
 
@@ -136,6 +139,28 @@ await t('a user can edit their name but not their staff ID or approval', async (
   await rejects(() => as(COL, `update public.user_profiles set approval_status = 'approved', date_hired = current_date where user_id = $1`, [COL]), /set by an admin/)
   await rejects(() => as(ID.u3, `insert into public.user_profiles (user_id, approval_status) values ($1, 'approved')`, [ID.u3]), /set by an admin/)
   await as(ID.u1, `insert into public.user_profiles (user_id, full_name) values ($1, 'New')`, [ID.u1])
+})
+
+section('A long list')
+await db.query(`with c as (
+    insert into public.clients (id, tenant_id, customer_name, plan_name, account_status, area)
+    select gen_random_uuid(), $1, 'Later ' || g, 'G1_P750', 'Active', 'Area A' from generate_series(1, 320) g returning id)
+  insert into public.billing (tenant_id, client_id, bill_id, status, bill_type, bill_date, due_date, amount_due, original_amount, final_amount)
+  select $1, id, 'LATER-' || id, 'Unpaid', 'Monthly', current_date, current_date + 30, 750, 750, 750 from c`, [ID.tenant])
+const lateClient = (await one(`insert into public.clients (id, tenant_id, customer_name, plan_name, account_status, area)
+  values (gen_random_uuid(), $1, 'Late Customer', 'G1_P750', 'Active', 'Zone Z') returning id`, [ID.tenant])).id
+await addBill(db, { client: lateClient, billId: 'LATE-Z', amount: 750, dueOffset: -4 })
+await t('an app that asks for 300 still gets every overdue customer, in area order', async () => {
+  const rows = (await as(COL, `select * from public.collector_open_bills(null, 300)`)).rows
+  eq(rows.length, 300)
+  ok(rows.some((r) => r.bill_id === 'LATE-Z'), 'the overdue customer in the last area is missing')
+  ok(rows.findIndex((r) => r.area === 'Area A') < rows.findIndex((r) => r.area === 'Zone Z'), 'area order')
+})
+await t('asking for 1000 gives the whole list, and never another business', async () => {
+  const mine = (await as(COL, `select * from public.collector_open_bills(null, 1000)`)).rows
+  ok(mine.length > 320, `${mine.length} rows`)
+  const other = (await as(COL2, `select * from public.collector_open_bills(null, 1000)`)).rows
+  eq(other.filter((r) => /^LATE/.test(r.bill_id)).length, 0)
 })
 
 summary()

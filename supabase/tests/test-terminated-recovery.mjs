@@ -1,4 +1,4 @@
-// How a terminated customer comes back on (PKC-00082, 2026-12-30): once nothing is overdue. The PHP 250
+// How a terminated customer comes back on (PKC-00082, 2026-12-30): when a payment leaves nothing overdue. The PHP 250
 // reconnection fee holds the line only if accounting billed it after the termination.
 import { createDb } from './lib.mjs'
 import { applyMigrations } from './migrate.mjs'
@@ -54,7 +54,8 @@ await applyMigrations(db, [
   '20261224100000_router_profile_by_group.sql',
   '20261224140000_close_plan_change_flags.sql',
   '20261230012739_restore_terminated_overdue_only.sql',
-  '20261230023000_restore_alert_only_when_no_command.sql',
+  '20261230024343_restore_alert_only_when_no_command.sql',
+  '20261230024758_restore_only_on_payment.sql',
 ])
 await seed(db)
 
@@ -169,6 +170,24 @@ await t('paying the fee alone is not enough', async () => {
   const { client } = await terminated()
   await pay(client, await addFee(client), 250)
   eq(await state(client), OFF)
+})
+
+section('Nothing was paid')
+for (const status of ['Cancelled', 'Waived']) {
+  await t(`a ${status.toLowerCase()} overdue bill does not turn the line back on`, async () => {
+    const { client, overdue } = await terminated()
+    await db.query(`update public.billing set status = $2 where id = $1`, [overdue, status])
+    eq(await state(client), OFF)
+    eq(await commands(client), '', 'commands')
+  })
+}
+await t('a new bill for a customer with nothing overdue does not either; paying it does', async () => {
+  const { client, overdue } = await terminated()
+  await db.query(`delete from public.billing where id = $1`, [overdue])
+  const next = await addBill(db, { client, billId: `NEW-${n}`, amount: 750, dueOffset: 20, periodStartOffset: 0 })
+  eq(await state(client), OFF, 'bill added')
+  await pay(client, next, 750)
+  eq(await state(client), ON, 'bill paid')
 })
 
 section('Router handoff')
