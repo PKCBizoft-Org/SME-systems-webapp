@@ -1342,7 +1342,7 @@ export default function ClientDetailPage() {
               ["activity", "Activity", auditLogs.length],
               ["network", "Network", 0],
             ] as [ClientTab, string, number][]
-          ).filter(([key]) => (!techOnly || key !== "billing") && (key !== "network" || isAdmin)).map(([key, label, count]) => (
+          ).filter(([key]) => (!techOnly || (key !== "billing" && key !== "activity")) && (key !== "network" || isAdmin)).map(([key, label, count]) => (
             <button
               key={key}
               type="button"
@@ -1452,7 +1452,7 @@ export default function ClientDetailPage() {
             />
             <div className="controlStack">
               <StatusReadout label="Installation" readout={installationReadout(client.installation_status)} />
-              <StatusReadout label="Billing standing" readout={standingReadout(client, billing)} />
+              {!techOnly && <StatusReadout label="Billing standing" readout={standingReadout(client, billing)} />}
               {!techOnly && <AdminReferrerBox clientId={client.id} tenantId={client.tenant_id ?? null} />}
               {isAdmin && !client.removed_at && (
                 <div className="statusControl">
@@ -2006,7 +2006,7 @@ export default function ClientDetailPage() {
         </section>
         )}
 
-        {tab === "activity" && (
+        {tab === "activity" && !techOnly && (
         <section className="panel auditPanel tabPane">
           <PanelHeader
             index="08"

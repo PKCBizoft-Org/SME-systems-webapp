@@ -459,6 +459,8 @@ export default function ClientsPage() {
   ).length
 
   const overdueClients = filteredClients.filter((client) => overdueIds.has(client.id)).length
+  // The database hides bills from technicians and stockmen, so a count here would wrongly say 0.
+  const seesBills = staffRoles.some((role) => !['technician', 'stockman'].includes(role))
 
   // Exporting the whole customer list (names, numbers, addresses) is for the office, not field staff.
   const canExport = staffRoles.some((role) => role === 'admin' || role === 'accounting')
@@ -708,6 +710,7 @@ export default function ClientsPage() {
             </div>
           </div>
 
+          {seesBills && (
           <div className="statCard">
             <div className="statIcon" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5v5.2" /><path d="M12 16.2h.01" /></svg>
@@ -718,6 +721,7 @@ export default function ClientsPage() {
               <div className="statHint">Unpaid after the due date</div>
             </div>
           </div>
+          )}
         </div>
 
         {/* ==========================================================
