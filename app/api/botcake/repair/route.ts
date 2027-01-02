@@ -1,6 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { adminClient } from '@/lib/serverSecurity'
-import { botcakeSecretOk, botcakeTenantId, reportRepair } from '@/lib/botcake'
+import { botcakeSecretOk, botcakeTenantId, replyFlowConfigured, reportRepair, sendReplyFlowSoon } from '@/lib/botcake'
 
 // Called by Botcake's "JSON API" step when a customer reports a problem in
 // Messenger. Body: { psid, mobile, problem }. Answers { reply } for Botcake to show.
@@ -22,6 +22,9 @@ export async function POST(request: NextRequest) {
   const { data: tenant } = await admin.from('tenants').select('hotline, support_contacts').eq('id', tenantId).maybeSingle()
   const techLine = String(tenant?.support_contacts || '').split('\n').find((l) => /technician/i.test(l)) || ''
   const techPhone = techLine.split(':').slice(1).join(':').trim() || String(tenant?.hotline || '')
+
+  // The repair flow only saves the answer; the reply flow shows it.
+  if (replyFlowConfigured()) after(() => sendReplyFlowSoon(psid))
 
   try {
     const result = await reportRepair(admin, { tenantId, psid, mobile, problem, techPhone })
