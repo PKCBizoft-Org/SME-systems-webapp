@@ -15,6 +15,8 @@ import { normalizePhilippineMobile } from '@/lib/sms'
 //   BOTCAKE_API_TOKEN         Botcake public API key (Settings > Integrations > API)
 //   BOTCAKE_PAGE_ID           Facebook Page id the bot runs on
 //   BOTCAKE_ASSIGNED_FLOW_ID  Botcake flow id of the "technician assigned" message
+//   BOTCAKE_REPLY_FLOW_ID     Botcake flow that only shows {{bizoft_reply}}; sent a
+//                             moment after the assigned flow saved the new text
 //   BOTCAKE_TENANT_ID         business the page belongs to (falls back to MESSENGER_TENANT_ID)
 
 export function botcakeTenantId() {
@@ -154,6 +156,20 @@ export function botcakeSendConfigured() {
   return Boolean(process.env.BOTCAKE_API_TOKEN && process.env.BOTCAKE_PAGE_ID && process.env.BOTCAKE_ASSIGNED_FLOW_ID)
 }
 
+// Start a Botcake flow for one Messenger user.
+export async function sendBotcakeFlow(psid: string, flowId: number) {
+  const res = await fetch(
+    `https://botcake.io/api/public_api/v1/pages/${process.env.BOTCAKE_PAGE_ID}/flows/send_flow`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'access-token': process.env.BOTCAKE_API_TOKEN! },
+      body: JSON.stringify({ psid, flow_id: flowId }),
+    },
+  )
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok || body?.success === false) throw new Error(`Botcake ${res.status}: ${JSON.stringify(body).slice(0, 200)}`)
+}
+
 // Meta only lets a page message someone within 24 hours of their last message.
 const WINDOW_MS = 24 * 60 * 60 * 1000
 
@@ -175,17 +191,8 @@ export async function notifyAcceptedViaBotcake(
   if (Date.now() - new Date(link.created_at).getTime() > WINDOW_MS) return 'expired'
 
   try {
-    const res = await fetch(
-      `https://botcake.io/api/public_api/v1/pages/${process.env.BOTCAKE_PAGE_ID}/flows/send_flow`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'access-token': process.env.BOTCAKE_API_TOKEN! },
-        // The flow itself calls /api/botcake/assigned to fetch the message text.
-        body: JSON.stringify({ psid: link.psid, flow_id: Number(process.env.BOTCAKE_ASSIGNED_FLOW_ID) }),
-      },
-    )
-    const body = await res.json().catch(() => ({}))
-    if (!res.ok || body?.success === false) throw new Error(`Botcake ${res.status}: ${JSON.stringify(body).slice(0, 200)}`)
+    // The flow itself calls /api/botcake/assigned to fetch the message text.
+    await sendBotcakeFlow(link.psid, Number(process.env.BOTCAKE_ASSIGNED_FLOW_ID))
     return 'sent'
   } catch (err) {
     console.error('Botcake technician-assigned send failed:', err instanceof Error ? err.message : err)
