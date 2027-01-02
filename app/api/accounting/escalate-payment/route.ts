@@ -11,6 +11,24 @@ function peso(n: number) {
   return '₱' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
+// Dates in Philippine time, e.g. "Jan 2, 2027" and "Jan 2, 2027 8:24 AM".
+function phDate(d: string | null | undefined) {
+  if (!d) return '—'
+  // payment_date is a plain date (YYYY-MM-DD): read it as noon UTC so no timezone shifts the day.
+  const t = new Date(/^\d{4}-\d{2}-\d{2}$/.test(d) ? d + 'T12:00:00Z' : d)
+  if (isNaN(t.getTime())) return '—'
+  return t.toLocaleDateString('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+function phDateTime(d: string | null | undefined) {
+  if (!d) return '—'
+  const t = new Date(d)
+  if (isNaN(t.getTime())) return '—'
+  return t.toLocaleString('en-US', {
+    timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
+  })
+}
+
 export async function POST(request: NextRequest) {
   const caller = await getCaller(request)
   if (!caller) return NextResponse.json({ error: 'Your session is invalid or expired.' }, { status: 401 })
@@ -24,7 +42,7 @@ export async function POST(request: NextRequest) {
 
   const { data: sub } = await caller.admin
     .from('payment_submissions')
-    .select('id, tenant_id, client_id, amount_claimed, payment_method, reference_number, gcash_mobile, status')
+    .select('id, tenant_id, client_id, amount_claimed, payment_method, reference_number, gcash_mobile, status, payment_date, created_at')
     .eq('id', submissionId)
     .maybeSingle()
   if (!sub) return NextResponse.json({ error: 'Payment submission not found.' }, { status: 404 })
@@ -58,7 +76,9 @@ export async function POST(request: NextRequest) {
     `Method: ${sub.payment_method}\n` +
     `Amount: ${peso(Number(sub.amount_claimed))}\n` +
     `Reference: ${sub.reference_number || '—'}\n` +
-    `From: ${sub.gcash_mobile || '—'}\n\n` +
+    `From: ${sub.gcash_mobile || '—'}\n` +
+    `Paid on: ${phDate(sub.payment_date)}\n` +
+    `Sent: ${phDateTime(sub.created_at)} (PH time)\n\n` +
     `Open ${sub.payment_method}, find this reference, then REPLY to this message with “Received” or “Not found”.`
 
   let messageId: number | null = null
