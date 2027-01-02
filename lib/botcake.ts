@@ -170,6 +170,23 @@ export async function sendBotcakeFlow(psid: string, flowId: number) {
   if (!res.ok || body?.success === false) throw new Error(`Botcake ${res.status}: ${JSON.stringify(body).slice(0, 200)}`)
 }
 
+// A flow shows custom fields as Botcake loaded them when the flow began, so
+// text that the flow's JSON API step saves into {{bizoft_reply}} is not shown
+// reliably by that same run. The flows therefore only save it, and Bizoft
+// starts the reply flow (which just shows {{bizoft_reply}}) once it is saved.
+export function replyFlowConfigured() {
+  return Boolean(Number(process.env.BOTCAKE_REPLY_FLOW_ID)) && botcakeSendConfigured()
+}
+
+export async function sendReplyFlowSoon(psid: string) {
+  await new Promise((resolve) => setTimeout(resolve, 4000))
+  try {
+    await sendBotcakeFlow(psid, Number(process.env.BOTCAKE_REPLY_FLOW_ID))
+  } catch (err) {
+    console.error('Botcake reply flow send failed:', err instanceof Error ? err.message : err)
+  }
+}
+
 // Meta only lets a page message someone within 24 hours of their last message.
 const WINDOW_MS = 24 * 60 * 60 * 1000
 
