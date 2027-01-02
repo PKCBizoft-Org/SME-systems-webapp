@@ -100,15 +100,19 @@ export async function POST(request: NextRequest) {
 
   // The receipt as a link the customer can open without the app.
   let receiptUrl: string | null = null
+  let paidOn: string | null = null
   if (result.receipt_number) {
     const { data: pay } = await caller.admin
       .from('payments')
-      .select('id')
+      .select('id, payment_date')
       .eq('tenant_id', sub.tenant_id)
       .eq('receipt_number', result.receipt_number)
       .limit(1)
       .maybeSingle()
-    if (pay) receiptUrl = docUrl('r', pay.id)
+    if (pay) {
+      receiptUrl = docUrl('r', pay.id)
+      paidOn = pay.payment_date ?? null
+    }
   }
 
   // Paid through the Messenger bot: tell them in the same chat too.
@@ -133,6 +137,7 @@ export async function POST(request: NextRequest) {
         billId: result.bill_id,
         remaining: result.remaining,
         receiptUrl,
+        paidOn,
       })
       emailed = true
     } catch (err) {

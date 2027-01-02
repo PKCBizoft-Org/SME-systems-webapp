@@ -1,4 +1,5 @@
 import { sendMail } from '@/lib/smtp'
+import { phDate, phDateTime } from '@/lib/phTime'
 
 // Customer-facing emails: payment decisions and bill reminders. Same dark PKC
 // look as the verification codes, and narrow enough for a 360px phone.
@@ -79,6 +80,10 @@ export async function sendApprovedEmail(
     recorded?: boolean
     /** Link to the receipt page (opens without signing in). */
     receiptUrl?: string | null
+    /** The payment date on the receipt (YYYY-MM-DD). */
+    paidOn?: string | null
+    /** When Accounting verified or recorded it; defaults to now. */
+    confirmedAt?: string | Date | null
   },
 ) {
   const first = (d.name || 'there').split(' ')[0]
@@ -95,11 +100,15 @@ export async function sendApprovedEmail(
 
   const subject = d.recorded ? `Payment received - ${peso(d.amount)}` : `Payment verified - ${peso(d.amount)}`
   const what = isBill ? `bill ${d.billId || ''}`.trim() : d.plan || 'your plan'
+  // PKC 2027-01-02 (Rasselle): the confirmation shows the date and time, like the Telegram check.
+  const paidOn = d.paidOn ? phDate(d.paidOn) : null
+  const confirmed = `${phDateTime(d.confirmedAt || new Date())} (PH time)`
+  const confirmedLabel = d.recorded ? 'Recorded on' : 'Verified on'
 
   await sendMail({
     to,
     subject,
-    text: `Hi ${first}, your payment of ${peso(d.amount)} for ${what} was ${d.recorded ? 'received' : 'verified'} (receipt ${d.receipt || '-'}).${d.receiptUrl ? ` Receipt: ${d.receiptUrl}` : ''}`,
+    text: `Hi ${first}, your payment of ${peso(d.amount)} for ${what} was ${d.recorded ? 'received' : 'verified'} (receipt ${d.receipt || '-'}).${paidOn ? ` Paid on: ${paidOn}.` : ''} ${confirmedLabel}: ${confirmed}.${d.receiptUrl ? ` Receipt: ${d.receiptUrl}` : ''}`,
     html: shell({
       badge: d.recorded ? 'PAYMENT RECEIVED' : 'PAYMENT VERIFIED',
       badgeColor: '#34d399',
@@ -112,6 +121,8 @@ export async function sendApprovedEmail(
         isBill ? ['Bill no.', d.billId || '-'] : ['Plan', d.plan || '-'],
         ['Reference no.', d.reference || '-'],
         ['Receipt no.', d.receipt || '-'],
+        ...(paidOn ? [['Paid on', paidOn]] : []),
+        [confirmedLabel, confirmed],
         ...(isBill && d.remaining != null ? [['Still due', peso(d.remaining)]] : []),
       ],
       note: d.receiptUrl ? `${note} <a href="${esc(d.receiptUrl)}">View, print or save your receipt</a>.` : note,
