@@ -6,7 +6,7 @@ import { verifyAdminPassword } from '@/lib/adminPassword'
 // their password, the server checks it, then deletes with the service role. The database
 // refuses the same deletes when they come straight from the browser.
 const BUCKET = 'client-media'
-const KINDS = ['customer', 'restore_customer', 'site_photo', 'repair', 'kit', 'item', 'staff', 'phrase', 'bill'] as const
+const KINDS = ['customer', 'restore_customer', 'site_photo', 'repair', 'kit', 'item', 'staff', 'phrase', 'bill', 'receipt'] as const
 type Kind = (typeof KINDS)[number]
 
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status })
@@ -54,6 +54,9 @@ export async function POST(request: NextRequest) {
     const { data } = await db.from('billing').select('tenant_id, bill_id').eq('id', id).maybeSingle()
     tenantId = data?.tenant_id ?? ''
     label = data?.bill_id ?? ''
+  } else if (kind === 'receipt') {
+    const { data } = await db.from('inventory_movements').select('tenant_id').eq('id', id).maybeSingle()
+    tenantId = data?.tenant_id ?? ''
   }
   if (!tenantId) return bad('Not found.', 404)
 
@@ -147,6 +150,12 @@ export async function POST(request: NextRequest) {
       const { data, error } = await db.rpc('admin_delete_bill_as', { p_actor: caller.user.id, p_bill: id })
       if (error) return bad(error.message)
       return NextResponse.json({ ok: true, result: data, label })
+    }
+    case 'receipt': {
+      // A stock receipt entered by mistake: the row stays in the history, marked as cancelled.
+      const { data, error } = await db.rpc('admin_void_receipt_as', { p_actor: caller.user.id, p_movement: id })
+      if (error) return bad(error.message)
+      return NextResponse.json({ ok: true, result: data })
     }
     case 'restore_customer': {
       const { error } = await db.rpc('admin_restore_client_as', { p_actor: caller.user.id, p_client: id })
