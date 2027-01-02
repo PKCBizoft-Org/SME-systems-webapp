@@ -286,7 +286,7 @@ export default function InventoryPage() {
             .select('*')
             .in('tenant_id', tenantIds)
             .order('created_at', { ascending: false })
-            .limit(80),
+            .limit(400),
           supabase
             .from('clients')
             .select('id, customer_name, tenant_id')
