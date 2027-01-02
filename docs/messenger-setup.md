@@ -46,3 +46,20 @@ pause) and `messenger_messages` (log). Server-only (RLS on, no policies).
 
 ## Tests
 - `node --test lib/messenger/brain.test.ts` (matching, language, replies)
+
+## Botcake (current bot on the PKC page)
+PKC now answers Messenger with Botcake; the webhook bot above is unsubscribed from
+the page (re-add the page's messages / messaging_postbacks / message_echoes fields
+in the Meta app to bring it back, after turning Botcake off).
+
+- Repair keyword flow: tips, then two questions saved to user fields `report_mobile`
+  and `report_problem`, then a JSON API step `POST https://bizoftph.com/api/botcake/repair`
+  with header `x-bizoft-secret` and body
+  `{"psid":"{{psid}}","mobile":"{{<id>//report_mobile}}","problem":"{{<id>//report_problem}}"}`.
+  The `reply` in the answer is saved to `bizoft_reply` and shown.
+- When a technician accepts that job, `/api/sms/job-accepted` starts the flow
+  "Bizoft - Technician assigned" (Botcake public API `send_flow`). Its JSON API step
+  calls `POST /api/botcake/assigned` with `{"psid":"{{psid}}"}` and shows `reply`.
+- Vercel env: `BOTCAKE_INBOUND_SECRET` (same value as the header in both flows),
+  `BOTCAKE_API_TOKEN` (Botcake Settings > Integrations > API), `BOTCAKE_PAGE_ID`,
+  `BOTCAKE_ASSIGNED_FLOW_ID`. Tables: `botcake_requests`, `botcake_repair_links`.
