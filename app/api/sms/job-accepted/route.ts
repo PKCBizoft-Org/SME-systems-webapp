@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { adminClient, tenantHasFeature } from '@/lib/serverSecurity'
 import { sendSms, smsConfigured } from '@/lib/sms'
+import { notifyAcceptedViaBotcake } from '@/lib/botcake'
 
 // Called by the database (a trigger on repair_records) the moment a technician
 // accepts a job. Texts the customer who the technician is. The shared secret is
@@ -16,13 +17,22 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Not allowed.' }, { status: 401 })
   }
 
-  // Not set up yet (the Semaphore account belongs to the owner): do nothing,
-  // and leave the job unmarked so nothing is lost silently.
-  if (!smsConfigured()) return NextResponse.json({ ok: true, skipped: 'sms not configured' })
-
   const body = await request.json().catch(() => ({}))
   const repairId = typeof body.repair_id === 'string' ? body.repair_id : ''
   if (!repairId) return NextResponse.json({ error: 'A job is required.' }, { status: 400 })
+
+  // Reported through the Messenger bot (Botcake): message them there too.
+  // Independent of the SMS below; it never sends twice for one job.
+  const { data: accepted } = await admin
+    .from('repair_records')
+    .select('id, technician, technician_phone, technician_user_id')
+    .eq('id', repairId)
+    .maybeSingle()
+  const messenger = accepted?.technician_user_id ? await notifyAcceptedViaBotcake(admin, accepted) : 'not_accepted'
+
+  // Not set up yet (the Semaphore account belongs to the owner): do nothing,
+  // and leave the job unmarked so nothing is lost silently.
+  if (!smsConfigured()) return NextResponse.json({ ok: true, skipped: 'sms not configured', messenger })
 
   // Claim the job so a retry can never text twice.
   const { data: claimed } = await admin
