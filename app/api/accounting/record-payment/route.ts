@@ -157,6 +157,12 @@ export async function POST(request: NextRequest) {
   }
 
   const receiptUrl = result.payment_uuid ? docUrl('r', result.payment_uuid) : null
+  // The date actually saved on the payment (the database fills it in when Accounting left it blank).
+  let recordedOn: string | null = paidOn
+  if (result.payment_uuid) {
+    const { data: saved } = await caller.admin.from('payments').select('payment_date').eq('id', result.payment_uuid).maybeSingle()
+    recordedOn = saved?.payment_date ?? paidOn
+  }
 
   // The payment is already recorded; a failed email must never undo that.
   let emailed = false
@@ -173,6 +179,7 @@ export async function POST(request: NextRequest) {
         remaining: result.remaining,
         recorded: true,
         receiptUrl,
+        paidOn: recordedOn,
       })
       emailed = true
     } catch (err) {

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getCaller, hasTenantRole, isSessionVerified } from '@/lib/serverSecurity'
+import { phDate, phDateTime } from '@/lib/phTime'
 
 // Accounting sends an online payment to the admin for the manual GCash/wallet
 // check. Posts the payment details to the Telegram group and flags the payment
@@ -9,24 +10,6 @@ const ONLINE = ['GCash', 'Maya', 'GoTyme', 'BPI']
 
 function peso(n: number) {
   return '₱' + Number(n || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
-
-// Dates in Philippine time, e.g. "Jan 2, 2027" and "Jan 2, 2027 8:24 AM".
-function phDate(d: string | null | undefined) {
-  if (!d) return '—'
-  // payment_date is a plain date (YYYY-MM-DD): read it as noon UTC so no timezone shifts the day.
-  const t = new Date(/^\d{4}-\d{2}-\d{2}$/.test(d) ? d + 'T12:00:00Z' : d)
-  if (isNaN(t.getTime())) return '—'
-  return t.toLocaleDateString('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric' })
-}
-
-function phDateTime(d: string | null | undefined) {
-  if (!d) return '—'
-  const t = new Date(d)
-  if (isNaN(t.getTime())) return '—'
-  return t.toLocaleString('en-US', {
-    timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
-  })
 }
 
 export async function POST(request: NextRequest) {
