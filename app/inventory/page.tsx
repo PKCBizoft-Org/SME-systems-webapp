@@ -139,6 +139,9 @@ const categoryInfo = (value: string) =>
 
 const unitLabel = (value: string) => UNITS.find((u) => u.value === value)?.label ?? value
 
+const UNIT_ONE: Record<string, string> = { pc: 'piece', m: 'meter', roll: 'roll', box: 'box', set: 'set', pack: 'pack' }
+const unitOne = (value: string) => UNIT_ONE[value] ?? value
+
 const num = (value: unknown) => {
   const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed : 0
@@ -149,6 +152,21 @@ const fmtQty = (value: number) =>
 
 const money = (value: number) =>
   value.toLocaleString(undefined, { style: 'currency', currency: 'PHP', maximumFractionDigits: 0 })
+
+// A unit cost that looks like a typo: 10x or more away from the old cost, or opening
+// stock worth ₱100,000+. Returns the warning to show, or null when it looks fine.
+function costCheck(oldCost: number | null, newCost: number | null, unit: string, openingQty: number): string | null {
+  if (newCost == null || newCost <= 0) return null
+  const per = unit.toLowerCase()
+  const money = (v: number) => v.toLocaleString(undefined, { style: 'currency', currency: 'PHP', maximumFractionDigits: 2 })
+  if (oldCost != null && oldCost > 0 && (newCost >= oldCost * 10 || newCost <= oldCost / 10)) {
+    return `The cost changes from ${money(oldCost)} to ${money(newCost)} per ${per}. Check that it is the cost of one ${per}.`
+  }
+  if (openingQty > 0 && newCost * openingQty >= 100000) {
+    return `${fmtQty(openingQty)} × ${money(newCost)} = ${money(newCost * openingQty)} of stock. Check that the cost is for one ${per}.`
+  }
+  return null
+}
 
 function stockState(item: Item): { label: string; tone: 'good' | 'warn' | 'bad'; pct: number } {
   const qty = num(item.quantity_on_hand)
@@ -1201,6 +1219,8 @@ function ItemModal({
   const [photos, setPhotos] = useState<ReceivingFiles>(noPhotos)
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState('')
+  // The cost the user already confirmed after a "check this cost" warning.
+  const [costOk, setCostOk] = useState<string | null>(null)
 
   async function save(event: React.FormEvent) {
     event.preventDefault()
@@ -1214,6 +1234,14 @@ function ItemModal({
     const initialNum = initial.trim() === '' ? 0 : Number(initial)
     if (!Number.isFinite(initialNum) || initialNum < 0) return setFormError('Opening stock must be 0 or more.')
     if (!item && initialNum > 0 && missingPhotos(photos)) return setFormError(missingPhotos(photos))
+
+    // PKC 2027-01-02: a roll price typed as the per-meter cost made December's profit -₱10.7M.
+    // Every stock received takes this cost, so ask once when it looks far off.
+    const costWarning = costCheck(item?.unit_cost ?? null, costNum, unitOne(unit), !item ? initialNum : 0)
+    if (costWarning && costOk !== cost) {
+      setCostOk(cost)
+      return setFormError(`${costWarning} If it is right, press Save again.`)
+    }
 
     const fields = {
       name: name.trim(),
@@ -1359,6 +1387,7 @@ function ItemModal({
           <div className={styles.field}>
             <label className={styles.label} htmlFor="inv-cost">Unit cost (₱)</label>
             <input id="inv-cost" className={styles.input} type="number" min="0" step="any" inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="0.00" />
+            <span className={styles.hint}>Cost of one {unitOne(unit)}{unit === 'm' || unit === 'pc' ? ', not a whole roll or box' : ''}.</span>
           </div>
         </div>
 
