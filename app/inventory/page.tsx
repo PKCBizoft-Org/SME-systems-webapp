@@ -53,6 +53,7 @@ type Movement = {
   stock_photo_path: string | null
   expected_quantity: number | null
   created_at: string
+  voided_at: string | null
 }
 
 type JobType = 'new_installation' | 'repair' | 'replacement' | 'upgrade' | 'other'
@@ -440,6 +441,21 @@ export default function InventoryPage() {
     load(true)
   }
 
+  // A receipt entered by mistake: it stays in the history but leaves the stock and the money report.
+  async function cancelReceipt(move: Movement, name: string) {
+    const qty = fmtQty(num(move.quantity_change))
+    const done = await adminDelete({
+      kind: 'receipt',
+      id: move.id,
+      title: `Cancel this receipt of ${name}?`,
+      message: `Use this only when the stock was entered by mistake. ${qty} leaves the stock and is no longer counted in Stock bought. The record stays in the history, marked as cancelled.`,
+      confirmLabel: 'Cancel receipt',
+    })
+    if (!done) return
+    setNotice(`Receipt of ${qty} ${name} cancelled.`)
+    load(true)
+  }
+
   const allowedMoves = isAdmin ? ADMIN_MOVES : isStockman ? STOCK_MOVES : TECH_MOVES
 
   // -------------------------------------------------------------------------
@@ -804,6 +820,7 @@ export default function InventoryPage() {
                             <div className={styles.feedTitle}>{item?.name || 'Unknown item'}</div>
                             <div className={styles.feedSub}>
                               {meta.label}
+                              {move.voided_at ? ' · CANCELLED (entered by mistake)' : ''}
                               {client?.customer_name ? ` · ${client.customer_name}` : ''}
                               {move.job_type ? ` · ${jobLabel(move.job_type)}` : ''}
                               {move.install_location ? ` · at ${move.install_location}` : ''}
@@ -820,7 +837,10 @@ export default function InventoryPage() {
                           <div>
                             <div
                               className={styles.feedQty}
-                              style={{ color: change >= 0 ? 'var(--good)' : 'var(--warn)' }}
+                              style={{
+                                color: change >= 0 ? 'var(--good)' : 'var(--warn)',
+                                ...(move.voided_at ? { textDecoration: 'line-through', opacity: 0.6 } : {}),
+                              }}
                             >
                               {change > 0 ? '+' : ''}
                               {fmtQty(change)}
@@ -834,6 +854,16 @@ export default function InventoryPage() {
                                 onClick={() => setModal({ kind: 'photos', move })}
                               >
                                 Proof
+                              </button>
+                            )}
+                            {isTenantAdmin && move.movement_type === 'stock_in' && !move.voided_at && (
+                              <button
+                                type="button"
+                                className={styles.btn}
+                                style={{ marginTop: 6, padding: '4px 8px', fontSize: 11 }}
+                                onClick={() => cancelReceipt(move, item?.name || 'this item')}
+                              >
+                                Cancel
                               </button>
                             )}
                           </div>
