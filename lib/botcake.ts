@@ -174,19 +174,14 @@ export async function notifyAcceptedViaBotcake(
   if (!link) return 'no_link'
   if (Date.now() - new Date(link.created_at).getTime() > WINDOW_MS) return 'expired'
 
-  const tech = String(job.technician || 'Usa sa among technician').trim()
-  const phone = String(job.technician_phone || '').trim()
   try {
     const res = await fetch(
       `https://botcake.io/api/public_api/v1/pages/${process.env.BOTCAKE_PAGE_ID}/flows/send_flow`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'access-token': process.env.BOTCAKE_API_TOKEN! },
-        body: JSON.stringify({
-          psid: link.psid,
-          flow_id: Number(process.env.BOTCAKE_ASSIGNED_FLOW_ID),
-          payload: { technician_name: tech, technician_phone: phone || 'wala pa', job_type: 'repair' },
-        }),
+        // The flow itself calls /api/botcake/assigned to fetch the message text.
+        body: JSON.stringify({ psid: link.psid, flow_id: Number(process.env.BOTCAKE_ASSIGNED_FLOW_ID) }),
       },
     )
     const body = await res.json().catch(() => ({}))
@@ -197,4 +192,29 @@ export async function notifyAcceptedViaBotcake(
     await admin.from('botcake_repair_links').update({ notified_at: null }).eq('repair_id', job.id)
     return 'failed'
   }
+}
+
+// The message the "technician assigned" flow shows: the latest job of this
+// Messenger user that a technician accepted and we just told Botcake about.
+export async function assignedMessage(admin: SupabaseClient, tenantId: string, psid: string) {
+  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+  const { data: link } = await admin
+    .from('botcake_repair_links')
+    .select('repair_id')
+    .eq('tenant_id', tenantId)
+    .eq('psid', psid)
+    .gte('notified_at', since)
+    .order('notified_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (!link) return null
+  const { data: job } = await admin
+    .from('repair_records')
+    .select('technician, technician_phone')
+    .eq('id', link.repair_id)
+    .maybeSingle()
+  if (!job) return null
+  const tech = String(job.technician || '').trim() || 'Usa sa among technician'
+  const phone = String(job.technician_phone || '').trim()
+  return `✅ Naay technician na na-assign sa imong report: ${tech}${phone ? ` (${phone})` : ''}. Moadto siya sa inyong balay sa dili madugay. Kung naa kay pangutana, tawag lang sa iyang number.`
 }
